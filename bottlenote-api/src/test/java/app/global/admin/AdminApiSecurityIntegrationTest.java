@@ -99,6 +99,25 @@ class AdminApiSecurityIntegrationTest extends AdminApiIntegrationTestSupport {
   }
 
   @Test
+  @DisplayName("admin refresh 토큰을 Bearer로 인증 필수 admin 라우트를 호출할 때 403으로 거부한다")
+  void admin_refresh_토큰은_거부된다() throws Exception {
+    AdminUser admin = adminUserTestFactory.persistRootAdmin();
+    String refreshToken =
+        jwtTokenProvider
+            .generateAdminToken(admin.getEmail(), admin.getRoles(), admin.getId())
+            .refreshToken();
+    List<String> violations = new ArrayList<>();
+    for (AdminRoute route : adminRoutes()) {
+      if (route.auth() != AuthType.REQUIRED_AUTH) {
+        continue;
+      }
+      checkRejection(route, call(route, refreshToken), true, violations);
+    }
+
+    assertThat(violations).isEmpty();
+  }
+
+  @Test
   @DisplayName("admin 토큰으로 admin 라우트를 호출할 때 모든 라우트가 보안 체인을 통과한다")
   void admin_토큰은_모든_admin_라우트를_통과한다() throws Exception {
     AdminUser admin = adminUserTestFactory.persistRootAdmin();

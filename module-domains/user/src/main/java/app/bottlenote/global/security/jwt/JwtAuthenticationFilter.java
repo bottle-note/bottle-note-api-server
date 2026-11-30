@@ -58,7 +58,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
       if (MaliciousPathPattern.matches(request)) {
         authentication = jwtAuthenticationManager.getAnonymousAuthentication();
       } else if (token != null && !token.isBlank()) {
-        if (!JwtTokenValidator.validateToken(token)) {
+        if (!JwtTokenValidator.validateAccessToken(token)) {
           log.info("MalformedJwtException : 토큰이 유효하지 않습니다.");
           request.setAttribute("exception", new MalformedJwtException("토큰이 유효하지 않습니다."));
           filterChain.doFilter(request, response);

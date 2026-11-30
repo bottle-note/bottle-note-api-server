@@ -1,6 +1,6 @@
 package app.bottlenote.user.service;
 
-import static app.bottlenote.global.security.jwt.JwtTokenValidator.validateToken;
+import static app.bottlenote.global.security.jwt.JwtTokenValidator.validateRefreshToken;
 import static app.bottlenote.user.exception.UserExceptionCode.AGENT_AUTHENTICATION_FAILED;
 import static app.bottlenote.user.exception.UserExceptionCode.AGENT_KEY_INVALID_FORMAT;
 import static app.bottlenote.user.exception.UserExceptionCode.INVALID_REFRESH_TOKEN;
@@ -94,7 +94,7 @@ public class AdminAuthService {
   @Transactional
   public TokenItem refresh(String refreshToken) {
     try {
-      if (!validateToken(refreshToken)) {
+      if (!validateRefreshToken(refreshToken)) {
         throw new UserException(INVALID_REFRESH_TOKEN);
       }
     } catch (UserException e) {

@@ -20,6 +20,7 @@ import app.bottlenote.agreement.domain.UserAgreement;
 import app.bottlenote.agreement.fixture.InMemoryUserAgreementRepository;
 import app.bottlenote.agreement.service.AgreementEvaluator;
 import app.bottlenote.agreement.service.DefaultAgreementFacade;
+import app.bottlenote.global.security.jwt.JwtTokenProvider;
 import app.bottlenote.global.security.jwt.JwtTokenValidator;
 import app.bottlenote.user.constant.GenderType;
 import app.bottlenote.user.constant.SocialType;
@@ -33,12 +34,15 @@ import app.bottlenote.user.exception.UserExceptionCode;
 import app.bottlenote.user.fake.FakeJwtTokenProvider;
 import app.bottlenote.user.fake.FakeOauthRepository;
 import app.bottlenote.user.repository.RootAdminRepository;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
 import java.lang.reflect.Field;
 import java.security.Key;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -48,6 +52,9 @@ import org.junit.jupiter.api.Test;
 @Tag("unit")
 @DisplayName("[unit] [service] AuthService")
 class AuthServiceTest {
+
+  private static final String TEST_JWT_SECRET =
+      "dGVzdC1zZWNyZXQta2V5LWZvci1qd3QtdG9rZW4tZ2VuZXJhdGlvbi10ZXN0aW5nLXB1cnBvc2UtbG9uZy1lbm91Z2gtZm9yLWhtYWMtc2hhLTUxMi12ZXJzaW9uLWFuZC1pbXBvcnRhbnQtc2VjdXJpdHktaW4tbW9kZXJuLWphdmEtYXBwbGljYXRpb25z";
 
   private static String apiKey(char value) {
     return "bn_agent_" + String.valueOf(value).repeat(43);
@@ -93,9 +100,7 @@ class AuthServiceTest {
   }
 
   private void initializeJwtTokenValidator() throws Exception {
-    String secret =
-        "dGVzdC1zZWNyZXQta2V5LWZvci1qd3QtdG9rZW4tZ2VuZXJhdGlvbi10ZXN0aW5nLXB1cnBvc2UtbG9uZy1lbm91Z2gtZm9yLWhtYWMtc2hhLTUxMi12ZXJzaW9uLWFuZC1pbXBvcnRhbnQtc2VjdXJpdHktaW4tbW9kZXJuLWphdmEtYXBwbGljYXRpb25z";
-    byte[] keyBytes = Decoders.BASE64.decode(secret);
+    byte[] keyBytes = Decoders.BASE64.decode(TEST_JWT_SECRET);
     Key secretKey = Keys.hmacShaKeyFor(keyBytes);
 
     Field secretKeyField = JwtTokenValidator.class.getDeclaredField("secretKey");
@@ -398,6 +403,38 @@ class AuthServiceTest {
   }
 
   @Test
+  @DisplayName("tokenType claim이 없는 배포 전 refresh 토큰으로 재발급을 요청할 때 새 토큰을 발급한다")
+  void reissue_withLegacyRefreshToken_reissues() {
+    // given
+    String legacyRefreshToken = legacyToken("legacy@bottlenote.com");
+    oauthRepository.save(userWithRefreshToken("legacy@bottlenote.com", legacyRefreshToken));
+
+    // when
+    TokenItem response = authService.reissue(legacyRefreshToken);
+
+    // then
+    assertThat(response.accessToken()).isNotBlank();
+    assertThat(response.refreshToken()).isNotBlank();
+  }
+
+  @Test
+  @DisplayName("access 종류로 명시된 토큰으로 재발급을 요청할 때 INVALID_REFRESH_TOKEN 예외가 발생한다")
+  void reissue_withAccessToken_throwsInvalidRefreshToken() {
+    // given
+    String accessToken =
+        jwtTokenProvider.createAccessToken("access@bottlenote.com", UserType.ROLE_USER, 1L);
+    // 저장소 조회가 통과하더라도 토큰 종류 검사로 거부되는지 확인한다
+    oauthRepository.save(userWithRefreshToken("access@bottlenote.com", accessToken));
+
+    // when
+    UserException exception =
+        assertThrows(UserException.class, () -> authService.reissue(accessToken));
+
+    // then
+    assertThat(exception.getExceptionCode()).isEqualTo(UserExceptionCode.INVALID_REFRESH_TOKEN);
+  }
+
+  @Test
   @DisplayName("토큰 검증에 통과하지 못하면 토큰 재발급에 실패한다")
   void reissue_token_fail() {
     // given
@@ -548,6 +585,29 @@ class AuthServiceTest {
     // then
     assertThat(exception.getExceptionCode())
         .isEqualTo(UserExceptionCode.AGENT_AUTHENTICATION_FAILED);
+  }
+
+  private User userWithRefreshToken(String email, String refreshToken) {
+    return User.builder()
+        .email(email)
+        .nickName(email)
+        .socialType(new ArrayList<>(List.of(SocialType.KAKAO)))
+        .role(UserType.ROLE_USER)
+        .refreshToken(refreshToken)
+        .build();
+  }
+
+  private String legacyToken(String email) {
+    Date now = new Date();
+    return Jwts.builder()
+        .setSubject(email)
+        .claim(JwtTokenProvider.KEY_ROLES, UserType.ROLE_USER.name())
+        .claim("userId", 1L)
+        .setIssuedAt(now)
+        .setExpiration(new Date(now.getTime() + 60_000))
+        .signWith(
+            Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_JWT_SECRET)), SignatureAlgorithm.HS512)
+        .compact();
   }
 
   private Field getLastLoginAtField() {
