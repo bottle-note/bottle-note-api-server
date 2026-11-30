@@ -6,6 +6,8 @@ import org.springframework.http.HttpStatus;
 public enum FileExceptionCode implements ExceptionCode {
   EXPIRY_TIME_RANGE_INVALID(HttpStatus.BAD_REQUEST, "만료 기간의 범위가 적절하지 않습니다.( 최소 1분 ,최대 10분) "),
   UNSUPPORTED_CONTENT_TYPE(HttpStatus.BAD_REQUEST, "지원하지 않는 Content-Type입니다."),
+  INVALID_UPLOAD_SIZE(HttpStatus.BAD_REQUEST, "업로드 개수는 1개 이상 50개 이하여야 합니다."),
+  INVALID_ROOT_PATH(HttpStatus.BAD_REQUEST, "업로드 경로 형식이 올바르지 않습니다."),
   INVALID_RESOURCE_URL(HttpStatus.BAD_REQUEST, "유효하지 않은 리소스 URL입니다."),
   RESOURCE_NOT_FOUND(HttpStatus.BAD_REQUEST, "등록되지 않은 리소스입니다."),
   RESOURCE_OWNER_MISMATCH(HttpStatus.BAD_REQUEST, "리소스 소유자가 일치하지 않습니다."),
