@@ -29,6 +29,11 @@ public class CustomUserDetailsService implements UserDetailsService {
             .findByEmail(email)
             .orElseThrow(() -> new UsernameNotFoundException("사용자를 찾을 수 없습니다."));
 
+    // 탈퇴는 status만 바꾸고 email을 유지하므로 탈퇴 사용자의 토큰도 여기서 막는다
+    if (!customUser.isAlive()) {
+      throw new UsernameNotFoundException("탈퇴한 사용자입니다.");
+    }
+
     List<GrantedAuthority> authorities = new ArrayList<>();
     authorities.add(new SimpleGrantedAuthority(customUser.getRole().toString()));
 

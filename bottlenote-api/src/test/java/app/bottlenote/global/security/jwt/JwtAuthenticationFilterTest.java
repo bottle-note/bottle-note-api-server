@@ -27,6 +27,7 @@ import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
 @Tag("unit")
 @DisplayName("[unit] product JWT 필터의 토큰 판정")
@@ -103,6 +104,37 @@ class JwtAuthenticationFilterTest {
     // then
     assertThat(request.getAttribute("exception")).isNull();
     assertThat(SecurityContextHolder.getContext().getAuthentication()).isNotNull();
+  }
+
+  @Test
+  @DisplayName("탈퇴한 사용자의 access 토큰으로 요청할 때 인증 실패로 처리하고 예외를 밖으로 던지지 않는다")
+  void withdrawnUserToken_isRejected() throws Exception {
+    // given
+    String accessToken =
+        tokenProvider.createAccessToken(user.getEmail(), user.getRole(), user.getId());
+    user.withdrawUser();
+
+    // when
+    MockHttpServletRequest request = filter(accessToken);
+
+    // then
+    assertThat(request.getAttribute("exception")).isInstanceOf(UsernameNotFoundException.class);
+    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+  }
+
+  @Test
+  @DisplayName("존재하지 않는 사용자의 토큰으로 요청할 때 인증 실패로 처리하고 예외를 밖으로 던지지 않는다")
+  void unknownUserToken_isRejected() throws Exception {
+    // given
+    String accessToken =
+        tokenProvider.createAccessToken("unknown@bottlenote.com", UserType.ROLE_USER, 999L);
+
+    // when
+    MockHttpServletRequest request = filter(accessToken);
+
+    // then
+    assertThat(request.getAttribute("exception")).isInstanceOf(UsernameNotFoundException.class);
+    assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
   }
 
   private MockHttpServletRequest filter(String token) throws Exception {

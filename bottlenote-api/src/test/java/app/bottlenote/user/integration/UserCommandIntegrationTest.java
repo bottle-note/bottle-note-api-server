@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.test.context.support.WithAnonymousUser;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
@@ -61,8 +62,10 @@ class UserCommandIntegrationTest extends IntegrationTestSupport {
         .ifPresent(withdraw -> assertEquals(DELETED, withdraw.getStatus()));
   }
 
-  @DisplayName("탈퇴한 회원이 다시 탈퇴하는 경우 성공")
+  @DisplayName("탈퇴한 회원의 토큰으로 다시 탈퇴를 요청할 때 401을 반환한다")
   @Test
+  // 클래스의 @WithMockUser 인증이 남으면 토큰 거부가 가려지므로 익명 컨텍스트로 시작한다
+  @WithAnonymousUser
   void test_2() throws Exception {
     // Given
     User user = userTestFactory.persistUser();
@@ -84,7 +87,29 @@ class UserCommandIntegrationTest extends IntegrationTestSupport {
             .exchange();
 
     // Then
-    result.assertThat().hasStatusOk();
+    result.assertThat().hasStatus(HttpStatus.UNAUTHORIZED);
+  }
+
+  @DisplayName("탈퇴한 회원의 토큰으로 인증 필수 API를 호출할 때 401을 반환한다")
+  @Test
+  @WithAnonymousUser
+  void withdrawnUserToken_isUnauthorized() throws Exception {
+    // Given
+    User user = userTestFactory.persistUser();
+    TokenItem token = getToken(user);
+    user.withdrawUser();
+    userRepository.save(user);
+
+    // When
+    MvcTestResult result =
+        mockMvcTester
+            .get()
+            .uri("/api/v1/users/current")
+            .header("Authorization", "Bearer " + token.accessToken())
+            .exchange();
+
+    // Then
+    result.assertThat().hasStatus(HttpStatus.UNAUTHORIZED);
   }
 
   @DisplayName("닉네임 변경에 성공한다.")
