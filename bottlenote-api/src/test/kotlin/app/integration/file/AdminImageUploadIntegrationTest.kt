@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.http.HttpStatus
 import software.amazon.awssdk.services.s3.S3Client
 import software.amazon.awssdk.services.s3.model.GetObjectRequest
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest
@@ -141,6 +142,57 @@ class AdminImageUploadIntegrationTest : IntegrationTestSupport() {
 					.param("rootPath", "admin/test")
 					.param("uploadSize", "1")
 			).hasStatus4xxClientError()
+		}
+	}
+
+	@Nested
+	@DisplayName("PreSigned URL 요청 검증")
+	inner class GetPreSignUrlValidationTest {
+		@Test
+		@DisplayName("uploadSize가 상한을 넘을 때 400과 INVALID_UPLOAD_SIZE를 반환한다")
+		fun uploadSizeOverMax() {
+			assertThat(
+				mockMvcTester
+					.get()
+					.uri("/v1/s3/presign-url")
+					.header("Authorization", "Bearer $accessToken")
+					.param("rootPath", "admin/test")
+					.param("uploadSize", "51")
+			).hasStatus(HttpStatus.BAD_REQUEST)
+				.bodyJson()
+				.extractingPath("$.errors[0].code")
+				.isEqualTo("INVALID_UPLOAD_SIZE")
+		}
+
+		@Test
+		@DisplayName("rootPath가 없을 때 400과 INVALID_ROOT_PATH를 반환한다")
+		fun rootPathMissing() {
+			assertThat(
+				mockMvcTester
+					.get()
+					.uri("/v1/s3/presign-url")
+					.header("Authorization", "Bearer $accessToken")
+					.param("uploadSize", "1")
+			).hasStatus(HttpStatus.BAD_REQUEST)
+				.bodyJson()
+				.extractingPath("$.errors[0].code")
+				.isEqualTo("INVALID_ROOT_PATH")
+		}
+
+		@Test
+		@DisplayName("rootPath에 허용하지 않은 문자가 있을 때 400과 INVALID_ROOT_PATH를 반환한다")
+		fun rootPathWithInvalidCharacter() {
+			assertThat(
+				mockMvcTester
+					.get()
+					.uri("/v1/s3/presign-url")
+					.header("Authorization", "Bearer $accessToken")
+					.param("rootPath", "admin/../test")
+					.param("uploadSize", "1")
+			).hasStatus(HttpStatus.BAD_REQUEST)
+				.bodyJson()
+				.extractingPath("$.errors[0].code")
+				.isEqualTo("INVALID_ROOT_PATH")
 		}
 	}
 
