@@ -66,6 +66,7 @@ public class ImageUploadService implements PreSignUrlProvider {
     String rootPath = request.rootPath();
     Long uploadSize = request.uploadSize();
     String contentType = request.contentType();
+    validateUploadRequest(rootPath, uploadSize);
     List<ImageUploadItem> keys = new ArrayList<>();
 
     for (long index = 1; index <= uploadSize; index++) {

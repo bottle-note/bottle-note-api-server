@@ -1,6 +1,8 @@
 package app.bottlenote.common.file;
 
 import static app.bottlenote.common.file.exception.FileExceptionCode.EXPIRY_TIME_RANGE_INVALID;
+import static app.bottlenote.common.file.exception.FileExceptionCode.INVALID_ROOT_PATH;
+import static app.bottlenote.common.file.exception.FileExceptionCode.INVALID_UPLOAD_SIZE;
 import static app.bottlenote.common.file.exception.FileExceptionCode.UNSUPPORTED_CONTENT_TYPE;
 import static java.time.format.DateTimeFormatter.ofPattern;
 
@@ -10,6 +12,7 @@ import java.util.Calendar;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 public interface PreSignUrlProvider {
 
@@ -25,6 +28,15 @@ public interface PreSignUrlProvider {
 
   String PATH_DELIMITER = "/";
   String KEY_DELIMITER = "-";
+
+  // 요청 한 번에 발급할 수 있는 최대 업로드 개수
+  long MAX_UPLOAD_SIZE = 50;
+
+  // 앞뒤 구분자를 포함한 rootPath의 최대 길이
+  int MAX_ROOT_PATH_LENGTH = 100;
+
+  // 앞뒤 구분자를 제거한 rootPath 형식 (영문·숫자·_·- 세그먼트를 /로 연결)
+  Pattern ROOT_PATH_PATTERN = Pattern.compile("[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*");
 
   /**
    * PreSignUrl을 생성한다.
@@ -53,12 +65,7 @@ public interface PreSignUrlProvider {
    * @return 생성된 오브젝트 키
    */
   default String getImageKey(String rootPath, Long index, String contentType) {
-    if (rootPath.startsWith(PATH_DELIMITER)) {
-      rootPath = rootPath.substring(1);
-    }
-    if (rootPath.endsWith(PATH_DELIMITER)) {
-      rootPath = rootPath.substring(0, rootPath.length() - 1);
-    }
+    rootPath = stripPathDelimiter(rootPath);
 
     String normalized = contentType.strip().toLowerCase();
     int semicolon = normalized.indexOf(';');
@@ -77,6 +84,24 @@ public interface PreSignUrlProvider {
   }
 
   /**
+   * presigned URL 발급 전에 업로드 경로와 개수를 검증한다.
+   *
+   * @param rootPath 저장할 루트 경로
+   * @param uploadSize 업로드할 개수
+   */
+  default void validateUploadRequest(String rootPath, Long uploadSize) {
+    if (uploadSize == null || uploadSize < 1 || uploadSize > MAX_UPLOAD_SIZE) {
+      throw new FileException(INVALID_UPLOAD_SIZE);
+    }
+    if (rootPath == null || rootPath.isBlank() || rootPath.length() > MAX_ROOT_PATH_LENGTH) {
+      throw new FileException(INVALID_ROOT_PATH);
+    }
+    if (!ROOT_PATH_PATTERN.matcher(stripPathDelimiter(rootPath)).matches()) {
+      throw new FileException(INVALID_ROOT_PATH);
+    }
+  }
+
+  /**
    * 업로드 가능 만료 시간을 계산하여 반환한다.
    *
    * @param minutes 만료 시간 (분)
@@ -92,5 +117,15 @@ public interface PreSignUrlProvider {
     Calendar expiryTime = Calendar.getInstance();
     expiryTime.add(Calendar.MINUTE, minutes);
     return expiryTime;
+  }
+
+  private String stripPathDelimiter(String rootPath) {
+    if (rootPath.startsWith(PATH_DELIMITER)) {
+      rootPath = rootPath.substring(1);
+    }
+    if (rootPath.endsWith(PATH_DELIMITER)) {
+      rootPath = rootPath.substring(0, rootPath.length() - 1);
+    }
+    return rootPath;
   }
 }

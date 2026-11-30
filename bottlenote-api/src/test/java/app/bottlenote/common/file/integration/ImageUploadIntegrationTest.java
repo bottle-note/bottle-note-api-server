@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 @Tag("integration")
@@ -209,6 +210,95 @@ class ImageUploadIntegrationTest extends IntegrationTestSupport {
       ImageUploadResponse response = extractData(result, ImageUploadResponse.class);
       assertEquals(1, response.uploadSize());
       assertEquals(1, response.imageUploadInfo().size());
+    }
+  }
+
+  @Nested
+  @DisplayName("PreSigned URL 요청 검증 테스트")
+  class PreSignedUrlValidationTest {
+
+    private MvcTestResult requestPreSignUrl(String token, String rootPath, String uploadSize) {
+      var request =
+          mockMvcTester
+              .get()
+              .uri("/api/v1/s3/presign-url")
+              .header("Authorization", "Bearer " + token)
+              .contentType(APPLICATION_JSON)
+              .with(csrf());
+      if (rootPath != null) {
+        request = request.param("rootPath", rootPath);
+      }
+      if (uploadSize != null) {
+        request = request.param("uploadSize", uploadSize);
+      }
+      return request.exchange();
+    }
+
+    @Test
+    @DisplayName("uploadSize가 상한 50일 때 50개의 URL을 발급한다")
+    void uploadSize_atMax_succeeds() throws Exception {
+      // when
+      MvcTestResult result = requestPreSignUrl(getToken(), "review", "50");
+
+      // then
+      ImageUploadResponse response = extractData(result, ImageUploadResponse.class);
+      assertEquals(50, response.imageUploadInfo().size());
+    }
+
+    @Test
+    @DisplayName("uploadSize가 상한을 넘을 때 400과 INVALID_UPLOAD_SIZE를 반환하고 로그를 저장하지 않는다")
+    void uploadSize_overMax_returnsBadRequest() {
+      // given
+      String token = getToken();
+      Long userId = getTokenUserId();
+
+      // when & then
+      requestPreSignUrl(token, "review", "51")
+          .assertThat()
+          .hasStatus(HttpStatus.BAD_REQUEST)
+          .bodyJson()
+          .extractingPath("$.errors[0].code")
+          .isEqualTo("INVALID_UPLOAD_SIZE");
+      assertTrue(resourceLogRepository.findByUserId(userId).isEmpty());
+    }
+
+    @Test
+    @DisplayName("uploadSize가 0일 때 400과 INVALID_UPLOAD_SIZE를 반환한다")
+    void uploadSize_zero_returnsBadRequest() {
+      requestPreSignUrl(getToken(), "review", "0")
+          .assertThat()
+          .hasStatus(HttpStatus.BAD_REQUEST)
+          .bodyJson()
+          .extractingPath("$.errors[0].code")
+          .isEqualTo("INVALID_UPLOAD_SIZE");
+    }
+
+    @Test
+    @DisplayName("rootPath가 없을 때 500이 아니라 400과 INVALID_ROOT_PATH를 반환한다")
+    void rootPath_missing_returnsBadRequest() {
+      requestPreSignUrl(getToken(), null, "1")
+          .assertThat()
+          .hasStatus(HttpStatus.BAD_REQUEST)
+          .bodyJson()
+          .extractingPath("$.errors[0].code")
+          .isEqualTo("INVALID_ROOT_PATH");
+    }
+
+    @Test
+    @DisplayName("rootPath에 상위 경로 세그먼트가 있을 때 400과 INVALID_ROOT_PATH를 반환하고 로그를 저장하지 않는다")
+    void rootPath_withParentSegment_returnsBadRequest() {
+      // given
+      String token = getToken();
+      Long userId = getTokenUserId();
+
+      // when & then
+      requestPreSignUrl(token, "review/../admin", "1")
+          .assertThat()
+          .hasStatus(HttpStatus.BAD_REQUEST)
+          .bodyJson()
+          .extractingPath("$.errors[0].code")
+          .isEqualTo("INVALID_ROOT_PATH");
+      assertTrue(resourceLogRepository.findByUserId(userId).isEmpty());
     }
   }
 

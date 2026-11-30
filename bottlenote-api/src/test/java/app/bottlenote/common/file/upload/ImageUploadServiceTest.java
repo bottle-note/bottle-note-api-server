@@ -18,12 +18,16 @@ import java.time.LocalDate;
 import java.util.Calendar;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
@@ -44,9 +48,11 @@ class ImageUploadServiceTest {
   private ImageUploadService imageUploadService;
   private S3Presigner s3Presigner;
   private InMemoryResourceLogRepository resourceLogRepository;
+  private AtomicInteger preSignUrlCount;
 
   @BeforeEach
   void setUp() {
+    preSignUrlCount = new AtomicInteger();
     s3Presigner =
         S3Presigner.builder()
             .region(Region.AP_NORTHEAST_2)
@@ -72,6 +78,12 @@ class ImageUploadServiceTest {
             }
             String imageId = index + KEY_DELIMITER + FAKE_UUID + "." + extension;
             return rootPath + PATH_DELIMITER + UPLOAD_DATE + PATH_DELIMITER + imageId;
+          }
+
+          @Override
+          public String generatePreSignUrl(String imageKey, String contentType) {
+            preSignUrlCount.incrementAndGet();
+            return super.generatePreSignUrl(imageKey, contentType);
           }
         };
   }
@@ -216,6 +228,126 @@ class ImageUploadServiceTest {
                       resourceLogRepository
                           .findByResourceKey(item.viewUrl().substring(CLOUD_FRONT_URL.length() + 1))
                           .isPresent()));
+    }
+  }
+
+  @Nested
+  @DisplayName("업로드 요청 검증 테스트")
+  class UploadRequestValidationTest {
+
+    private static final Long ADMIN_ID = 1L;
+
+    private void assertRejected(ImageUploadRequest request, FileExceptionCode expected) {
+      FileException exception =
+          assertThrows(
+              FileException.class,
+              () -> imageUploadService.getPreSignUrlForAdmin(ADMIN_ID, request));
+      assertEquals(expected, exception.getExceptionCode());
+      assertEquals(0, preSignUrlCount.get());
+      assertTrue(resourceLogRepository.findAll().isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {1L, 50L})
+    @DisplayName("uploadSize가 1 이상 50 이하일 때 그 개수만큼 URL을 발급한다")
+    void getPreSignUrl_whenUploadSizeWithinRange_issuesUrls(long uploadSize) {
+      // given
+      ImageUploadRequest request = new ImageUploadRequest("review", uploadSize, null);
+
+      // when
+      ImageUploadResponse response = imageUploadService.getPreSignUrlForAdmin(ADMIN_ID, request);
+
+      // then
+      assertEquals(uploadSize, response.imageUploadInfo().size());
+      assertEquals(uploadSize, preSignUrlCount.get());
+      assertEquals(uploadSize, resourceLogRepository.findByUserId(ADMIN_ID).size());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, -1L, 51L, Long.MAX_VALUE})
+    @DisplayName("uploadSize가 1 미만이거나 50 초과일 때 URL 발급과 로그 저장 없이 거부한다")
+    void getPreSignUrl_whenUploadSizeOutOfRange_rejects(long uploadSize) {
+      assertRejected(
+          new ImageUploadRequest("review", uploadSize, null),
+          FileExceptionCode.INVALID_UPLOAD_SIZE);
+    }
+
+    @Test
+    @DisplayName("사용자 경로에서 uploadSize가 상한을 넘을 때 URL 발급 없이 거부한다")
+    void getPreSignUrl_whenUserRequestExceedsMax_rejects() {
+      // given
+      ImageUploadRequest request = new ImageUploadRequest("review", 51L, null);
+
+      // when
+      FileException exception =
+          assertThrows(FileException.class, () -> imageUploadService.getPreSignUrl(request));
+
+      // then
+      assertEquals(FileExceptionCode.INVALID_UPLOAD_SIZE, exception.getExceptionCode());
+      assertEquals(0, preSignUrlCount.get());
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(
+        strings = {
+          " ",
+          "/",
+          "//review",
+          "review//test",
+          "../review",
+          "review/../admin",
+          "review/..",
+          "re view",
+          "review\n",
+          "review\ttest",
+          "review.png",
+          "review%2F..",
+          "리뷰",
+          "review?x=1"
+        })
+    @DisplayName("rootPath가 비었거나 허용하지 않은 문자·세그먼트를 포함할 때 URL 발급과 로그 저장 없이 거부한다")
+    void getPreSignUrl_whenRootPathInvalid_rejects(String rootPath) {
+      assertRejected(
+          new ImageUploadRequest(rootPath, 1L, null), FileExceptionCode.INVALID_ROOT_PATH);
+    }
+
+    @Test
+    @DisplayName("rootPath가 100자를 넘을 때 URL 발급과 로그 저장 없이 거부한다")
+    void getPreSignUrl_whenRootPathTooLong_rejects() {
+      assertRejected(
+          new ImageUploadRequest("a".repeat(101), 1L, null), FileExceptionCode.INVALID_ROOT_PATH);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = {"review", "/review/", "admin/test", "admin/upload-test", "user_profile/2024"})
+    @DisplayName("rootPath가 영문·숫자·_·- 세그먼트로 이루어질 때 URL을 발급하고 앞뒤 /를 제거한 키를 만든다")
+    void getPreSignUrl_whenRootPathValid_issuesUrl(String rootPath) {
+      // given
+      ImageUploadRequest request = new ImageUploadRequest(rootPath, 1L, null);
+      String expectedPrefix = rootPath.replaceAll("^/|/$", "") + "/" + UPLOAD_DATE + "/";
+
+      // when
+      ImageUploadResponse response = imageUploadService.getPreSignUrlForAdmin(ADMIN_ID, request);
+
+      // then
+      assertEquals(1, response.imageUploadInfo().size());
+      String viewUrl = response.imageUploadInfo().get(0).viewUrl();
+      assertTrue(viewUrl.startsWith(CLOUD_FRONT_URL + "/" + expectedPrefix));
+    }
+
+    @Test
+    @DisplayName("rootPath가 정확히 100자일 때 URL을 발급한다")
+    void getPreSignUrl_whenRootPathAtMaxLength_issuesUrl() {
+      // given
+      ImageUploadRequest request = new ImageUploadRequest("a".repeat(100), 1L, null);
+
+      // when
+      ImageUploadResponse response = imageUploadService.getPreSignUrlForAdmin(ADMIN_ID, request);
+
+      // then
+      assertEquals(1, response.imageUploadInfo().size());
     }
   }
 
