@@ -13,6 +13,7 @@ import app.bottlenote.agent.support.AgentKeyHasher;
 import app.bottlenote.global.security.CustomAdminUserDetailsService;
 import app.bottlenote.global.security.jwt.AdminJwtAuthenticationManager;
 import app.bottlenote.global.security.jwt.JwtTokenProvider;
+import app.bottlenote.global.security.jwt.JwtTokenValidator;
 import app.bottlenote.user.constant.AdminRole;
 import app.bottlenote.user.constant.UserStatus;
 import app.bottlenote.user.domain.AdminUser;
@@ -20,6 +21,11 @@ import app.bottlenote.user.dto.response.TokenItem;
 import app.bottlenote.user.exception.UserException;
 import app.bottlenote.user.exception.UserExceptionCode;
 import app.bottlenote.user.fixture.InMemoryAdminUserRepository;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.security.Keys;
+import java.util.Date;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -43,8 +49,12 @@ class AdminAuthServiceTest {
   AgentFacade agentFacade;
   AdminAuthService adminAuthService;
 
+  JwtTokenProvider tokenProvider;
+
   @BeforeEach
   void setUp() {
+    new JwtTokenValidator(TEST_JWT_SECRET);
+    tokenProvider = new JwtTokenProvider(TEST_JWT_SECRET);
     adminUserRepository = new InMemoryAdminUserRepository();
     agentRepository = new InMemoryAgentRepository();
     agentFacade = new DefaultAgentFacade(agentRepository);
@@ -52,7 +62,7 @@ class AdminAuthServiceTest {
     adminAuthService =
         new AdminAuthService(
             adminUserRepository,
-            new JwtTokenProvider(TEST_JWT_SECRET),
+            tokenProvider,
             new AdminJwtAuthenticationManager(
                 TEST_JWT_SECRET, new CustomAdminUserDetailsService(adminUserRepository)),
             new BCryptPasswordEncoder(),
@@ -204,5 +214,71 @@ class AdminAuthServiceTest {
     // then
     assertThat(exception.getExceptionCode())
         .isEqualTo(UserExceptionCode.AGENT_AUTHENTICATION_FAILED);
+  }
+
+  @Test
+  @DisplayName("refresh 토큰으로 재발급을 요청할 때 새 토큰을 발급한다")
+  void refresh_withRefreshToken_reissues() {
+    // given
+    AdminUser admin = saveActiveAdmin();
+    String refreshToken =
+        tokenProvider.createAdminRefreshToken(admin.getEmail(), admin.getRoles(), admin.getId());
+    admin.updateRefreshToken(refreshToken);
+
+    // when
+    TokenItem token = adminAuthService.refresh(refreshToken);
+
+    // then
+    assertThat(token.accessToken()).isNotBlank();
+    assertThat(token.refreshToken()).isNotBlank();
+    assertThat(admin.getRefreshToken()).isEqualTo(token.refreshToken());
+  }
+
+  @Test
+  @DisplayName("tokenType claim이 없는 배포 전 refresh 토큰으로 재발급을 요청할 때 새 토큰을 발급한다")
+  void refresh_withLegacyRefreshToken_reissues() {
+    // given
+    AdminUser admin = saveActiveAdmin();
+    String legacyRefreshToken = legacyAdminToken(admin);
+    admin.updateRefreshToken(legacyRefreshToken);
+
+    // when
+    TokenItem token = adminAuthService.refresh(legacyRefreshToken);
+
+    // then
+    assertThat(token.accessToken()).isNotBlank();
+    assertThat(token.refreshToken()).isNotBlank();
+  }
+
+  @Test
+  @DisplayName("access 종류로 명시된 토큰으로 재발급을 요청할 때 INVALID_REFRESH_TOKEN 예외가 발생한다")
+  void refresh_withAccessToken_throwsInvalidRefreshToken() {
+    // given
+    AdminUser admin = saveActiveAdmin();
+    String accessToken =
+        tokenProvider.createAdminAccessToken(admin.getEmail(), admin.getRoles(), admin.getId());
+    // 저장소 조회가 통과하더라도 토큰 종류 검사로 거부되는지 확인한다
+    admin.updateRefreshToken(accessToken);
+
+    // when
+    UserException exception =
+        assertThrows(UserException.class, () -> adminAuthService.refresh(accessToken));
+
+    // then
+    assertThat(exception.getExceptionCode()).isEqualTo(UserExceptionCode.INVALID_REFRESH_TOKEN);
+  }
+
+  private static String legacyAdminToken(AdminUser admin) {
+    Date now = new Date();
+    return Jwts.builder()
+        .setSubject(admin.getEmail())
+        .claim(JwtTokenProvider.KEY_ROLES, AdminRole.ROOT_ADMIN.name())
+        .claim("userId", admin.getId())
+        .claim("isAdmin", true)
+        .setIssuedAt(now)
+        .setExpiration(new Date(now.getTime() + 60_000))
+        .signWith(
+            Keys.hmacShaKeyFor(Decoders.BASE64.decode(TEST_JWT_SECRET)), SignatureAlgorithm.HS512)
+        .compact();
   }
 }

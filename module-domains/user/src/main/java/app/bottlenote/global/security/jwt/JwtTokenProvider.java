@@ -1,5 +1,6 @@
 package app.bottlenote.global.security.jwt;
 
+import app.bottlenote.global.security.constant.JwtTokenType;
 import app.bottlenote.user.constant.AdminRole;
 import app.bottlenote.user.constant.UserType;
 import app.bottlenote.user.dto.response.TokenItem;
@@ -58,7 +59,7 @@ public class JwtTokenProvider {
    * @return access token ( 엑세스 토큰 )
    */
   public String createAccessToken(String userEmail, UserType role, Long userId) {
-    Claims claims = createClaims(userEmail, role, userId);
+    Claims claims = createClaims(userEmail, role, userId, JwtTokenType.ACCESS);
     Date now = new Date();
     return Jwts.builder()
         .setClaims(claims)
@@ -77,7 +78,7 @@ public class JwtTokenProvider {
    * @return refresh token ( 리프레시 토큰 )
    */
   public String createRefreshToken(String userEmail, UserType role, Long userId) {
-    Claims claims = createClaims(userEmail, role, userId);
+    Claims claims = createClaims(userEmail, role, userId, JwtTokenType.REFRESH);
     Date now = new Date();
     return Jwts.builder()
         .setClaims(claims)
@@ -93,12 +94,15 @@ public class JwtTokenProvider {
    * @param userEmail 토큰 생성용 유저 이메일
    * @param role 유저의 권한
    * @param userId 유저 고유 아이디
+   * @param tokenType 토큰 용도 ( access, refresh )
    * @return 클레임 객체 ( 토큰에 담을 정보 )
    */
-  private Claims createClaims(String userEmail, UserType role, Long userId) {
+  private Claims createClaims(
+      String userEmail, UserType role, Long userId, JwtTokenType tokenType) {
     Claims claims = Jwts.claims().setSubject(userEmail);
     claims.put(KEY_ROLES, role.name());
     claims.put("userId", userId);
+    claims.put(JwtTokenType.CLAIM_NAME, tokenType.getValue());
     return claims;
   }
 
@@ -110,7 +114,7 @@ public class JwtTokenProvider {
   }
 
   public String createAdminAccessToken(String email, List<AdminRole> roles, Long adminId) {
-    Claims claims = createAdminClaims(email, roles, adminId);
+    Claims claims = createAdminClaims(email, roles, adminId, JwtTokenType.ACCESS);
     Date now = new Date();
     return Jwts.builder()
         .setClaims(claims)
@@ -121,7 +125,7 @@ public class JwtTokenProvider {
   }
 
   public String createAdminRefreshToken(String email, List<AdminRole> roles, Long adminId) {
-    Claims claims = createAdminClaims(email, roles, adminId);
+    Claims claims = createAdminClaims(email, roles, adminId, JwtTokenType.REFRESH);
     Date now = new Date();
     return Jwts.builder()
         .setClaims(claims)
@@ -131,12 +135,14 @@ public class JwtTokenProvider {
         .compact();
   }
 
-  private Claims createAdminClaims(String email, List<AdminRole> roles, Long adminId) {
+  private Claims createAdminClaims(
+      String email, List<AdminRole> roles, Long adminId, JwtTokenType tokenType) {
     Claims claims = Jwts.claims().setSubject(email);
     String rolesString = roles.stream().map(AdminRole::name).collect(Collectors.joining(","));
     claims.put(KEY_ROLES, rolesString);
     claims.put("userId", adminId);
     claims.put("isAdmin", true);
+    claims.put(JwtTokenType.CLAIM_NAME, tokenType.getValue());
     return claims;
   }
 }
