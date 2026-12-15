@@ -75,6 +75,50 @@ class ServerUploadPolicyTest {
             });
   }
 
+  @Test
+  @DisplayName("업로드가 만든 key는 삭제 key 검증을 통과한다")
+  void 업로드가_만든_key를_삭제_key로_인정한다() {
+    String key =
+        ServerUploadPolicy.validate(new ServerUploadRequest(JPEG, "image/jpeg", "vision/analysis"))
+            .newKey();
+
+    assertThat(ServerUploadPolicy.validateObjectKey(key)).isEqualTo(key);
+  }
+
+  @ParameterizedTest(name = "key={0}")
+  @CsvSource({
+    "''",
+    "vision/20261215",
+    "vision/20261215/not-a-uuid.jpg",
+    "vision/2026121/0b9a2c4e-1d2f-4a6b-8c3d-5e7f9a1b2c3d.jpg",
+    "vision/20261215/0b9a2c4e-1d2f-4a6b-8c3d-5e7f9a1b2c3d.heic",
+    "/vision/20261215/0b9a2c4e-1d2f-4a6b-8c3d-5e7f9a1b2c3d.jpg",
+    "../vision/20261215/0b9a2c4e-1d2f-4a6b-8c3d-5e7f9a1b2c3d.jpg",
+    "vision//20261215/0b9a2c4e-1d2f-4a6b-8c3d-5e7f9a1b2c3d.jpg"
+  })
+  @DisplayName("서버 업로드 형식이 아닌 key는 운영 규칙과 Fake 모두 INVALID_OBJECT_KEY로 거부한다")
+  void 형식이_다른_key의_삭제를_거부한다(String key) {
+    assertCode(
+        () -> ServerUploadPolicy.validateObjectKey(key), FileExceptionCode.INVALID_OBJECT_KEY);
+    assertCode(
+        () -> new FakeServerFileUploader().delete(key), FileExceptionCode.INVALID_OBJECT_KEY);
+  }
+
+  @Test
+  @DisplayName("Fake는 지운 key의 바이트를 더 이상 보관하지 않고 주입한 삭제 실패를 던진다")
+  void Fake는_올린_객체를_지운다() {
+    FakeServerFileUploader fake = new FakeServerFileUploader();
+    String kept = fake.upload(new ServerUploadRequest(JPEG, "image/jpeg", "vision")).key();
+    String removed = fake.upload(new ServerUploadRequest(JPEG, "image/jpeg", "vision")).key();
+
+    fake.delete(removed);
+    fake.failDeleteWith(FileExceptionCode.DELETE_FAILED);
+
+    assertThat(fake.find(removed)).isEmpty();
+    assertCode(() -> fake.delete(kept), FileExceptionCode.DELETE_FAILED);
+    assertThat(fake.find(kept)).isPresent();
+  }
+
   private static void assertCode(
       org.assertj.core.api.ThrowableAssert.ThrowingCallable call, FileExceptionCode code) {
     assertThatThrownBy(call)
