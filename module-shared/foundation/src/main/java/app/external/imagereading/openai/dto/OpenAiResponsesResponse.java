@@ -21,10 +21,10 @@ public record OpenAiResponsesResponse(
   public record OutputItem(String type, List<Content> content) {}
 
   /**
-   * @param type output_text | refusal
+   * @param type output_text | refusal. refusal이면 판독 실패로 보므로 거부 사유는 읽지 않는다
    */
   @JsonIgnoreProperties(ignoreUnknown = true)
-  public record Content(String type, String text, String refusal) {}
+  public record Content(String type, String text) {}
 
   @JsonIgnoreProperties(ignoreUnknown = true)
   public record IncompleteDetails(String reason) {}
