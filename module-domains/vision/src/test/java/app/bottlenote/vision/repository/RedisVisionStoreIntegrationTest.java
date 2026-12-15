@@ -14,7 +14,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.redis.testcontainers.RedisContainer;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,6 +30,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.ZSetOperations;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -141,6 +145,32 @@ class RedisVisionStoreIntegrationTest {
     }
 
     @Test
+    @DisplayName("짧은 임대의 토큰이 한 번 연장된 뒤에도 공유 키는 긴 임대의 만료 시각까지 유지된다")
+    void 짧은_임대의_연장이_긴_임대의_만료를_줄이지_않는다() {
+      RedisAnalysisAdmission longLease = admission(3, Duration.ofSeconds(30), 100);
+      RedisAnalysisAdmission shortLease = admission(3, Duration.ofSeconds(1), 100);
+      longLease.admit(1L);
+      shortLease.admit(2L);
+      String slots = "bn:vision:{admission}:slots";
+      Map<String, Double> before = scoresOf(slots);
+
+      // 짧은 임대는 약 333ms마다 연장하므로 점수가 오른 토큰이 생길 때까지 기다린다
+      await()
+          .atMost(Duration.ofSeconds(4))
+          .pollInterval(Duration.ofMillis(50))
+          .until(
+              () ->
+                  scoresOf(slots).entrySet().stream()
+                      .anyMatch(
+                          e ->
+                              before.containsKey(e.getKey())
+                                  && e.getValue() > before.get(e.getKey())));
+
+      assertThat(redisTemplate.getExpire(slots, TimeUnit.MILLISECONDS))
+          .isGreaterThan(Duration.ofSeconds(20).toMillis());
+    }
+
+    @Test
     @DisplayName("1초보다 짧은 관리자 기간도 밀리초로 만료해 기간 안의 두 번째 요청을 거절한다")
     void 초_미만의_관리자_기간을_지킨다() {
       RedisAnalysisAdmission store =
@@ -185,6 +215,16 @@ class RedisVisionStoreIntegrationTest {
       store.admit(1L);
 
       assertThat(redisTemplate.opsForValue().get("bn:vision:{admission}:admin:1")).isNull();
+    }
+
+    private Map<String, Double> scoresOf(String key) {
+      Set<ZSetOperations.TypedTuple<String>> tuples =
+          redisTemplate.opsForZSet().rangeWithScores(key, 0, -1);
+      Map<String, Double> scores = new HashMap<>();
+      if (tuples != null) {
+        tuples.forEach(tuple -> scores.put(tuple.getValue(), tuple.getScore()));
+      }
+      return scores;
     }
 
     private void release(RedisAnalysisAdmission store, Admission admission) {

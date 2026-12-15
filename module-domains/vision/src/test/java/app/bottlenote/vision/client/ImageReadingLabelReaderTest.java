@@ -165,8 +165,12 @@ class ImageReadingLabelReaderTest {
     assertThat(reader.read(PHOTO))
         .isInstanceOfSatisfying(
             LabelReading.Failed.class,
-            failed ->
-                assertThat(failed.reason()).isEqualTo(VisionFailureReason.INVALID_LABEL_OUTPUT));
+            failed -> {
+              assertThat(failed.reason()).isEqualTo(VisionFailureReason.INVALID_LABEL_OUTPUT);
+              // 모델이 응답했으므로 거절한 출력도 응답 모델과 사용량을 결과에 남긴다
+              assertThat(failed.respondedModel()).isEqualTo(FakeImageReadingClient.DEFAULT_MODEL);
+              assertThat(failed.usage()).isEqualTo(new ModelUsage(100, 20));
+            });
   }
 
   @Test
