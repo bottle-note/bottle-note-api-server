@@ -24,6 +24,8 @@ dependencies {
 	testImplementation testFixtures(project(':bottlenote-support'))
 	testImplementation testFixtures(project(':bottlenote-access-control'))
 	testImplementation testFixtures(project(':bottlenote-analytics'))
+	testImplementation testFixtures(project(':bottlenote-vision'))
+	testImplementation testFixtures(project(':bottlenote-foundation'))
 	implementation libs.micrometer.core
 	implementation platform(libs.aws.sdk.bom)
 	implementation libs.aws.sdk.s3
