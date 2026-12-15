@@ -4,7 +4,6 @@ import app.bottlenote.vision.constant.VisionFailureReason;
 import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.BottleLabel;
-import app.bottlenote.vision.domain.VisionAnalysis;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -15,7 +14,7 @@ import java.util.List;
  * @param matchedAlcoholId 자동 확정한 주류. 확정하지 않았으면 비어 있다
  * @param candidateAlcoholIds 순위대로 나열한 후보 주류 ID
  */
-public record VisionAnalysisSummary(
+public record VisionAnalysisSummaryItem(
     Long id,
     VisionOutcome outcome,
     VisionStage failureStage,
@@ -26,21 +25,8 @@ public record VisionAnalysisSummary(
     int elapsedMs,
     LocalDateTime createAt) {
 
-  public VisionAnalysisSummary {
+  public VisionAnalysisSummaryItem {
     candidateAlcoholIds =
         candidateAlcoholIds == null ? List.of() : List.copyOf(candidateAlcoholIds);
-  }
-
-  public static VisionAnalysisSummary from(VisionAnalysis analysis) {
-    return new VisionAnalysisSummary(
-        analysis.getId(),
-        analysis.getOutcome(),
-        analysis.getFailureStage(),
-        analysis.getFailureReason(),
-        analysis.getLabel(),
-        analysis.getMatchedAlcoholId(),
-        analysis.getCandidateAlcoholIds(),
-        analysis.getElapsedMs(),
-        analysis.getCreateAt());
   }
 }

@@ -1,9 +1,10 @@
 package app.bottlenote.vision.service;
 
+import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionPage;
-import app.bottlenote.vision.dto.response.VisionAnalysisDetail;
-import app.bottlenote.vision.dto.response.VisionAnalysisSummary;
+import app.bottlenote.vision.dto.response.VisionAnalysisDetailItem;
+import app.bottlenote.vision.dto.response.VisionAnalysisSummaryItem;
 import app.bottlenote.vision.exception.VisionException;
 import app.bottlenote.vision.exception.VisionExceptionCode;
 import lombok.RequiredArgsConstructor;
@@ -17,15 +18,53 @@ public class VisionAnalysisQueryService {
   private final VisionAnalysisRepository visionAnalysisRepository;
 
   @Transactional(readOnly = true)
-  public VisionPage<VisionAnalysisSummary> search(int page, int size) {
-    return visionAnalysisRepository.findPage(page, size).map(VisionAnalysisSummary::from);
+  public VisionPage<VisionAnalysisSummaryItem> search(int page, int size) {
+    return visionAnalysisRepository.findPage(page, size).map(VisionAnalysisQueryService::toSummary);
   }
 
   @Transactional(readOnly = true)
-  public VisionAnalysisDetail getDetail(Long analysisId) {
+  public VisionAnalysisDetailItem getDetail(Long analysisId) {
     return visionAnalysisRepository
         .findById(analysisId)
-        .map(VisionAnalysisDetail::from)
+        .map(VisionAnalysisQueryService::toDetail)
         .orElseThrow(() -> new VisionException(VisionExceptionCode.ANALYSIS_NOT_FOUND));
+  }
+
+  private static VisionAnalysisSummaryItem toSummary(VisionAnalysis analysis) {
+    return new VisionAnalysisSummaryItem(
+        analysis.getId(),
+        analysis.getOutcome(),
+        analysis.getFailureStage(),
+        analysis.getFailureReason(),
+        analysis.getLabel(),
+        analysis.getMatchedAlcoholId(),
+        analysis.getCandidateAlcoholIds(),
+        analysis.getElapsedMs(),
+        analysis.getCreateAt());
+  }
+
+  private static VisionAnalysisDetailItem toDetail(VisionAnalysis analysis) {
+    return new VisionAnalysisDetailItem(
+        analysis.getId(),
+        analysis.getPhotoFingerprint(),
+        analysis.getPhotoObjectKey(),
+        analysis.getPhotoBytes(),
+        analysis.getPhotoWidth(),
+        analysis.getPhotoHeight(),
+        analysis.getOutcome(),
+        analysis.getFailureStage(),
+        analysis.getFailureReason(),
+        analysis.getLabel(),
+        analysis.getMatchedAlcoholId(),
+        analysis.getCandidateAlcoholIds(),
+        analysis.getGateChoice(),
+        analysis.getGateConfidence(),
+        analysis.isLabelCacheHit(),
+        analysis.getStages(),
+        analysis.getModel(),
+        analysis.getInputTokens(),
+        analysis.getOutputTokens(),
+        analysis.getElapsedMs(),
+        analysis.getCreateAt());
   }
 }

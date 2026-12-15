@@ -8,8 +8,8 @@ import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionPage;
 import app.bottlenote.vision.domain.VisionRegistration;
-import app.bottlenote.vision.dto.response.VisionAnalysisDetail;
-import app.bottlenote.vision.dto.response.VisionAnalysisSummary;
+import app.bottlenote.vision.dto.response.VisionAnalysisDetailItem;
+import app.bottlenote.vision.dto.response.VisionAnalysisSummaryItem;
 import app.bottlenote.vision.dto.response.VisionRegistrationItem;
 import app.bottlenote.vision.exception.VisionException;
 import app.bottlenote.vision.exception.VisionExceptionCode;
@@ -42,12 +42,12 @@ class VisionQueryServiceTest {
       analyses.save(analysis(VisionOutcome.NO_MATCH));
     }
 
-    VisionPage<VisionAnalysisSummary> second = analysisQuery.search(1, 2);
+    VisionPage<VisionAnalysisSummaryItem> second = analysisQuery.search(1, 2);
 
     assertThat(second.totalElements()).isEqualTo(5);
-    assertThat(second.content()).extracting(VisionAnalysisSummary::id).containsExactly(3L, 2L);
+    assertThat(second.content()).extracting(VisionAnalysisSummaryItem::id).containsExactly(3L, 2L);
     assertThat(analysisQuery.search(2, 2).content())
-        .extracting(VisionAnalysisSummary::id)
+        .extracting(VisionAnalysisSummaryItem::id)
         .containsExactly(1L);
     assertThat(analysisQuery.search(3, 2).content()).isEmpty();
   }
@@ -57,7 +57,7 @@ class VisionQueryServiceTest {
   void 분석_기록_상세를_조회할_수_있다() {
     VisionAnalysis saved = analyses.save(analysis(VisionOutcome.CANDIDATES));
 
-    VisionAnalysisDetail detail = analysisQuery.getDetail(saved.getId());
+    VisionAnalysisDetailItem detail = analysisQuery.getDetail(saved.getId());
 
     assertThat(detail.outcome()).isEqualTo(VisionOutcome.CANDIDATES);
     assertThat(detail.photoObjectKey()).isEqualTo(PHOTO_KEY);
