@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import app.bottlenote.alcohols.domain.AlcoholLabelCandidateRepository;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
-import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateQuery;
+import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -29,8 +29,7 @@ class DefaultAlcoholLabelCandidateFacadeTest {
     repository.result = List.of(item);
 
     List<AlcoholLabelCandidateItem> result =
-        facade.findLabelCandidates(
-            new AlcoholLabelCandidateQuery(List.of("Glenfiddich", "글렌피딕"), 12));
+        facade.findLabelCandidates(new AlcoholLabelSearchInfo(List.of("Glenfiddich", "글렌피딕"), 12));
 
     assertThat(result).containsExactly(item);
     assertThat(repository.terms).containsExactly("Glenfiddich", "글렌피딕");
@@ -42,19 +41,19 @@ class DefaultAlcoholLabelCandidateFacadeTest {
   void 검색어_개수가_범위를_벗어나면_거부한다() {
     List<String> nine = new ArrayList<>(Collections.nCopies(9, "a"));
 
-    assertThatThrownBy(() -> AlcoholLabelCandidateQuery.of(List.of()))
+    assertThatThrownBy(() -> AlcoholLabelSearchInfo.of(List.of()))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> AlcoholLabelCandidateQuery.of(nine))
+    assertThatThrownBy(() -> AlcoholLabelSearchInfo.of(nine))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThat(AlcoholLabelCandidateQuery.of(nine.subList(0, 8)).terms()).hasSize(8);
+    assertThat(AlcoholLabelSearchInfo.of(nine.subList(0, 8)).terms()).hasSize(8);
   }
 
   @Test
   @DisplayName("빈 검색어나 1보다 작은 숙성 연수는 조회 조건을 만들 수 없다")
   void 빈_검색어와_잘못된_숙성_연수를_거부한다() {
-    assertThatThrownBy(() -> AlcoholLabelCandidateQuery.of(List.of("Glen", " ")))
+    assertThatThrownBy(() -> AlcoholLabelSearchInfo.of(List.of("Glen", " ")))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new AlcoholLabelCandidateQuery(List.of("Glen"), 0))
+    assertThatThrownBy(() -> new AlcoholLabelSearchInfo(List.of("Glen"), 0))
         .isInstanceOf(IllegalArgumentException.class);
   }
 

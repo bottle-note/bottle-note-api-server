@@ -6,7 +6,7 @@ import app.bottlenote.IntegrationTestSupport;
 import app.bottlenote.alcohols.domain.Alcohol;
 import app.bottlenote.alcohols.facade.AlcoholLabelCandidateFacade;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
-import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateQuery;
+import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
 import app.bottlenote.alcohols.fixture.AlcoholTestFactory;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -56,7 +56,7 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
   @DisplayName("검색어 중 하나라도 영문명이나 한글명에 포함되면 후보이고 삭제된 위스키는 제외한다")
   void 이름_부분_일치로_후보를_조회할_수_있다() {
     List<AlcoholLabelCandidateItem> result =
-        facade.findLabelCandidates(AlcoholLabelCandidateQuery.of(List.of("glenfiddich", "그랑")));
+        facade.findLabelCandidates(AlcoholLabelSearchInfo.of(List.of("glenfiddich", "그랑")));
 
     assertThat(result)
         .extracting(AlcoholLabelCandidateItem::alcoholId)
@@ -81,7 +81,7 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
   void 숙성_연수로_후보를_거를_수_있다() {
     List<AlcoholLabelCandidateItem> result =
         facade.findLabelCandidates(
-            new AlcoholLabelCandidateQuery(List.of("Glenfiddich", "맥캘란", "그랑"), 12));
+            new AlcoholLabelSearchInfo(List.of("Glenfiddich", "맥캘란", "그랑"), 12));
 
     assertThat(result)
         .extracting(AlcoholLabelCandidateItem::alcoholId)
@@ -99,18 +99,18 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
     persist("아드벡 5년", "Ardbeg 5", "05");
     persist("아드벡 위 비스티", "Ardbeg Wee Beastie", "5");
 
-    List<AlcoholLabelCandidateQuery> queries =
+    List<AlcoholLabelSearchInfo> queries =
         List.of(
-            AlcoholLabelCandidateQuery.of(List.of("Glenfiddich")),
-            AlcoholLabelCandidateQuery.of(List.of("glen", "MACALLAN", "라프로익")),
-            new AlcoholLabelCandidateQuery(List.of("Glenfiddich", "맥캘란", "그랑"), 12),
-            new AlcoholLabelCandidateQuery(List.of("Ardbeg", "Laphroaig"), 5),
-            new AlcoholLabelCandidateQuery(List.of("Laphroaig"), 10),
-            new AlcoholLabelCandidateQuery(List.of("Year Old"), 18),
-            AlcoholLabelCandidateQuery.of(List.of("100%_not_found")),
-            AlcoholLabelCandidateQuery.of(Collections.nCopies(8, "a")));
+            AlcoholLabelSearchInfo.of(List.of("Glenfiddich")),
+            AlcoholLabelSearchInfo.of(List.of("glen", "MACALLAN", "라프로익")),
+            new AlcoholLabelSearchInfo(List.of("Glenfiddich", "맥캘란", "그랑"), 12),
+            new AlcoholLabelSearchInfo(List.of("Ardbeg", "Laphroaig"), 5),
+            new AlcoholLabelSearchInfo(List.of("Laphroaig"), 10),
+            new AlcoholLabelSearchInfo(List.of("Year Old"), 18),
+            AlcoholLabelSearchInfo.of(List.of("100%_not_found")),
+            AlcoholLabelSearchInfo.of(Collections.nCopies(8, "a")));
 
-    for (AlcoholLabelCandidateQuery query : queries) {
+    for (AlcoholLabelSearchInfo query : queries) {
       List<Long> actual =
           facade.findLabelCandidates(query).stream()
               .map(AlcoholLabelCandidateItem::alcoholId)
@@ -121,7 +121,7 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
     assertThat(unrelated.getId()).isNotNull();
   }
 
-  private List<Long> pilotIds(AlcoholLabelCandidateQuery query) {
+  private List<Long> pilotIds(AlcoholLabelSearchInfo query) {
     List<String> terms = query.terms();
     String predicates =
         String.join(

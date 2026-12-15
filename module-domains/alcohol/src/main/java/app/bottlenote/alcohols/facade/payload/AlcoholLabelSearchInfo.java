@@ -8,11 +8,11 @@ import java.util.List;
  * @param terms 검색어 목록. 1개 이상 8개 이하이며 빈 검색어는 허용하지 않는다
  * @param ageYears 숙성 연수. 없으면 연수로 거르지 않는다
  */
-public record AlcoholLabelCandidateQuery(List<String> terms, Integer ageYears) {
+public record AlcoholLabelSearchInfo(List<String> terms, Integer ageYears) {
   public static final int MIN_TERMS = 1;
   public static final int MAX_TERMS = 8;
 
-  public AlcoholLabelCandidateQuery {
+  public AlcoholLabelSearchInfo {
     if (terms == null || terms.size() < MIN_TERMS || terms.size() > MAX_TERMS) {
       throw new IllegalArgumentException(
           "검색어는 %d개 이상 %d개 이하여야 합니다".formatted(MIN_TERMS, MAX_TERMS));
@@ -26,7 +26,7 @@ public record AlcoholLabelCandidateQuery(List<String> terms, Integer ageYears) {
     terms = List.copyOf(terms);
   }
 
-  public static AlcoholLabelCandidateQuery of(List<String> terms) {
-    return new AlcoholLabelCandidateQuery(terms, null);
+  public static AlcoholLabelSearchInfo of(List<String> terms) {
+    return new AlcoholLabelSearchInfo(terms, null);
   }
 }
