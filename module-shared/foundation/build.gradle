@@ -18,4 +18,5 @@ dependencies {
 	annotationProcessor libs.jakarta.persistence.api
 	implementation platform(libs.aws.sdk.bom)
 	implementation libs.aws.sdk.s3
+	testImplementation testFixtures(project(':bottlenote-foundation'))
 }
