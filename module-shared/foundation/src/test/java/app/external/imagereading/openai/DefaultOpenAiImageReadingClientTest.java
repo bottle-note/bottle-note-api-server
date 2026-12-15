@@ -2,6 +2,7 @@ package app.external.imagereading.openai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import app.external.LogCapture;
 import app.external.imagereading.dto.request.ImageReadingRequest;
 import app.external.imagereading.dto.response.ImageReadingFailureType;
 import app.external.imagereading.dto.response.ImageReadingResult;
@@ -66,7 +67,7 @@ class DefaultOpenAiImageReadingClientTest {
     void read_이미지를_구조화된_JSON으로_판독할_수_있다() throws IOException {
       server.respond(200, completedBody("{\"name\":\"Glenfiddich 12\"}"));
       OpenAiImageReadingProperties properties = properties();
-      properties.setReasoningEffort("low");
+      properties.setReasoningEffort("medium");
 
       ImageReadingResult result = client(properties).read(request());
 
@@ -84,7 +85,7 @@ class DefaultOpenAiImageReadingClientTest {
       assertThat(sent.path("model").asText()).isEqualTo("gpt-6-luna");
       assertThat(sent.path("store").asBoolean(true)).isFalse();
       assertThat(sent.path("max_output_tokens").asInt()).isEqualTo(700);
-      assertThat(sent.at("/reasoning/effort").asText()).isEqualTo("low");
+      assertThat(sent.at("/reasoning/effort").asText()).isEqualTo("medium");
       assertThat(sent.at("/input/0/role").asText()).isEqualTo("user");
       assertThat(sent.at("/input/0/content/0/type").asText()).isEqualTo("input_text");
       assertThat(sent.at("/input/0/content/0/text").asText()).isEqualTo("라벨을 읽어라");
@@ -98,11 +99,24 @@ class DefaultOpenAiImageReadingClientTest {
     }
 
     @Test
-    @DisplayName("reasoning effort를 설정하지 않으면 reasoning 필드를 보내지 않는다")
-    void read_reasoning_설정이_없으면_생략할_수_있다() throws IOException {
+    @DisplayName("reasoning effort를 설정하지 않으면 기본값 low를 보낸다")
+    void read_reasoning_기본값을_보낼_수_있다() throws IOException {
       server.respond(200, completedBody("{\"name\":\"x\"}"));
 
       client(properties()).read(request());
+
+      assertThat(objectMapper.readTree(server.lastRequestBody()).at("/reasoning/effort").asText())
+          .isEqualTo("low");
+    }
+
+    @Test
+    @DisplayName("reasoning effort를 비우면 reasoning 필드를 보내지 않는다")
+    void read_reasoning_설정을_비우면_생략할_수_있다() throws IOException {
+      server.respond(200, completedBody("{\"name\":\"x\"}"));
+      OpenAiImageReadingProperties properties = properties();
+      properties.setReasoningEffort(" ");
+
+      client(properties).read(request());
 
       assertThat(objectMapper.readTree(server.lastRequestBody()).has("reasoning")).isFalse();
     }
@@ -134,7 +148,7 @@ class DefaultOpenAiImageReadingClientTest {
       "503, PROVIDER_UNAVAILABLE",
       "404, INVALID_RESPONSE"
     })
-    @DisplayName("비정상 HTTP 상태를 실패 유형으로 변환하고 OpenAI 오류 본문의 메시지를 담는다")
+    @DisplayName("비정상 HTTP 상태를 실패 유형으로 변환하고 오류 본문 대신 상태만 담는다")
     void read_비정상_상태를_실패로_변환할_수_있다(int status, ImageReadingFailureType expected) {
       server.respond(status, "{\"error\":{\"message\":\"provider said no\"}}");
 
@@ -142,7 +156,7 @@ class DefaultOpenAiImageReadingClientTest {
 
       assertThat(failure.type()).isEqualTo(expected);
       assertThat(failure.httpStatus()).isEqualTo(status);
-      assertThat(failure.message()).isEqualTo("provider said no");
+      assertThat(failure.message()).isEqualTo("HTTP " + status).doesNotContain("provider said no");
     }
 
     @Test
@@ -232,6 +246,127 @@ class DefaultOpenAiImageReadingClientTest {
     @DisplayName("200이지만 본문이 JSON이 아니면 INVALID_RESPONSE 실패를 반환한다")
     void read_해석_불가_응답을_처리할_수_있다() {
       server.respond(200, "not-json");
+
+      Failure failure = failure(client(properties()).read(request()));
+
+      assertThat(failure.type()).isEqualTo(ImageReadingFailureType.INVALID_RESPONSE);
+    }
+  }
+
+  @Nested
+  @DisplayName("민감한 응답 원문 차단")
+  class SensitiveBodyCase {
+    private static final String KEY_FRAGMENT = "sk-proj-AbCdEf1234567890SECRET";
+    private static final String DATA_URL = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ";
+
+    @ParameterizedTest(name = "HTTP {0}")
+    @CsvSource({"400, INVALID_REQUEST", "401, UNAUTHORIZED", "500, PROVIDER_UNAVAILABLE"})
+    @DisplayName("오류 본문에 키 일부와 data URL이 있어도 로그와 실패 결과에는 상태와 오류 코드만 남긴다")
+    void read_오류_본문을_로그와_실패에_남기지_않는다(int status, ImageReadingFailureType expected) {
+      server.respond(
+          status,
+          """
+          {"error":{"message":"Incorrect API key provided: %s. Invalid image_url %s",
+           "type":"invalid_request_error","code":"invalid_api_key","param":"%s"}}
+          """
+              .formatted(KEY_FRAGMENT, DATA_URL, DATA_URL));
+
+      Failure failure;
+      String logs;
+      try (LogCapture capture = new LogCapture(DefaultOpenAiImageReadingClient.class)) {
+        failure = failure(client(properties()).read(request()));
+        logs = capture.joined();
+      }
+
+      assertThat(failure.type()).isEqualTo(expected);
+      assertThat(failure.message()).isEqualTo("HTTP " + status + " (invalid_api_key)");
+      assertThat(failure.toString()).doesNotContain(KEY_FRAGMENT, DATA_URL, "base64");
+      assertThat(logs)
+          .contains("type=" + expected, "status=" + status)
+          .doesNotContain(KEY_FRAGMENT, DATA_URL, "base64", "Incorrect API key");
+    }
+
+    @Test
+    @DisplayName("JSON이 아닌 오류 본문도 원문 없이 상태만 남긴다")
+    void read_JSON이_아닌_오류_본문을_남기지_않는다() {
+      server.respond(401, "Unauthorized: " + KEY_FRAGMENT);
+
+      Failure failure;
+      String logs;
+      try (LogCapture capture = new LogCapture(DefaultOpenAiImageReadingClient.class)) {
+        failure = failure(client(properties()).read(request()));
+        logs = capture.joined();
+      }
+
+      assertThat(failure.message()).isEqualTo("HTTP 401");
+      assertThat(logs).doesNotContain(KEY_FRAGMENT);
+    }
+
+    @Test
+    @DisplayName("200 응답의 본문을 해석하지 못해도 실패 메시지에 본문 일부를 담지 않는다")
+    void read_해석_실패_메시지에_본문을_담지_않는다() {
+      server.respond(200, KEY_FRAGMENT);
+
+      Failure failure;
+      String logs;
+      try (LogCapture capture = new LogCapture(DefaultOpenAiImageReadingClient.class)) {
+        failure = failure(client(properties()).read(request()));
+        logs = capture.joined();
+      }
+
+      assertThat(failure.type()).isEqualTo(ImageReadingFailureType.INVALID_RESPONSE);
+      assertThat(failure.message()).doesNotContain(KEY_FRAGMENT, "sk-proj");
+      assertThat(logs).doesNotContain(KEY_FRAGMENT, "sk-proj");
+    }
+  }
+
+  @Nested
+  @DisplayName("응답 계약 위반")
+  class ContractViolationCase {
+
+    @ParameterizedTest(name = "{0} 누락")
+    @CsvSource(
+        delimiter = '|',
+        value = {
+          "id     | {\"model\":\"m\",\"status\":\"completed\"}",
+          "model  | {\"id\":\"resp_1\",\"status\":\"completed\"}",
+          "status | {\"id\":\"resp_1\",\"model\":\"m\"}"
+        })
+    @DisplayName("응답 ID, 모델, 상태 중 하나라도 없으면 INVALID_RESPONSE 실패를 반환한다")
+    void read_필수_메타데이터가_없으면_실패한다(String field, String metadata) {
+      String output =
+          "\"output\":[{\"type\":\"message\",\"content\":"
+              + "[{\"type\":\"output_text\",\"text\":\"{}\"}]}]";
+      server.respond(200, metadata.substring(0, metadata.length() - 1) + "," + output + "}");
+
+      Failure failure = failure(client(properties()).read(request()));
+
+      assertThat(failure.type()).isEqualTo(ImageReadingFailureType.INVALID_RESPONSE);
+      assertThat(failure.message()).contains(field.strip());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = {
+          "{\"name\":\"x\"} trailing",
+          "{\"name\":\"x\"}{\"name\":\"y\"}",
+          "{\"name\":\"x\"}]",
+          "[{\"name\":\"x\"}]"
+        })
+    @DisplayName("출력 전체가 JSON 객체 하나가 아니면 INVALID_RESPONSE 실패를 반환한다")
+    void read_JSON_뒤에_토큰이_붙은_출력을_거부한다(String outputText) {
+      server.respond(200, completedBody(outputText));
+
+      Failure failure = failure(client(properties()).read(request()));
+
+      assertThat(failure.type()).isEqualTo(ImageReadingFailureType.INVALID_RESPONSE);
+    }
+
+    @Test
+    @DisplayName("응답 본문 JSON 뒤에 토큰이 더 붙으면 INVALID_RESPONSE 실패를 반환한다")
+    void read_본문_뒤에_토큰이_붙은_응답을_거부한다() {
+      server.respond(200, completedBody("{\"name\":\"x\"}") + " {}");
 
       Failure failure = failure(client(properties()).read(request()));
 

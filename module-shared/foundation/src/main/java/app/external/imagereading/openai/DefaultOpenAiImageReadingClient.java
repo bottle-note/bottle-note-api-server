@@ -1,14 +1,13 @@
 package app.external.imagereading.openai;
 
+import app.external.http.ProviderErrorSummary;
 import app.external.imagereading.ImageReadingClient;
 import app.external.imagereading.dto.request.ImageReadingRequest;
 import app.external.imagereading.dto.response.ImageReadingFailureType;
 import app.external.imagereading.dto.response.ImageReadingResult;
 import app.external.imagereading.dto.response.ImageReadingResult.Failure;
 import app.external.imagereading.openai.config.OpenAiImageReadingProperties;
-import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpClient;
@@ -28,7 +27,7 @@ import org.springframework.web.client.RestClientException;
 @Slf4j
 public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
   public static final String RESPONSES_PATH = "/v1/responses";
-  private static final int MAX_ERROR_MESSAGE_LENGTH = 300;
+  static final String REQUEST_ID_HEADER = "x-request-id";
 
   private final RestClient restClient;
   private final OpenAiResponsesMapper mapper;
@@ -76,33 +75,36 @@ public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
       return Failure.of(ImageReadingFailureType.NOT_CONFIGURED, "OpenAI API Key가 설정되지 않았습니다");
     }
     long start = System.nanoTime();
-    ImageReadingResult result = call(request);
+    Called called = call(request);
+    ImageReadingResult result = called.result();
     long elapsedMs = (System.nanoTime() - start) / 1_000_000;
     if (result instanceof Failure failure) {
       log.warn(
-          "[ImageReading:OpenAI] 호출 실패 type={}, status={}, responseId={}, elapsedMs={}, message={}",
+          "[ImageReading:OpenAI] 호출 실패 type={}, status={}, requestId={}, responseId={}, elapsedMs={}",
           failure.type(),
           failure.httpStatus(),
+          called.requestId(),
           failure.responseId(),
-          elapsedMs,
-          failure.message());
+          elapsedMs);
     } else if (result instanceof ImageReadingResult.Success success) {
       log.debug(
-          "[ImageReading:OpenAI] 호출 성공 responseId={}, elapsedMs={}",
+          "[ImageReading:OpenAI] 호출 성공 requestId={}, responseId={}, elapsedMs={}",
+          called.requestId(),
           success.responseId(),
           elapsedMs);
     }
     return result;
   }
 
-  private ImageReadingResult call(ImageReadingRequest request) {
+  private Called call(ImageReadingRequest request) {
     byte[] body;
     try {
       body = objectMapper.writeValueAsBytes(mapper.toRequest(request, properties));
     } catch (JsonProcessingException e) {
       // 예외 원문에 스키마나 이미지 일부가 섞일 수 있어 debug 로그로만 남긴다
       log.debug("[ImageReading:OpenAI] 요청 본문 직렬화 실패", e);
-      return Failure.of(ImageReadingFailureType.INVALID_REQUEST, "요청 본문을 JSON으로 직렬화할 수 없습니다");
+      return Called.of(
+          Failure.of(ImageReadingFailureType.INVALID_REQUEST, "요청 본문을 JSON으로 직렬화할 수 없습니다"));
     }
 
     RawResponse response;
@@ -118,19 +120,23 @@ public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
                   (req, res) ->
                       new RawResponse(
                           res.getStatusCode().value(),
+                          res.getHeaders().getFirst(REQUEST_ID_HEADER),
                           new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8)));
     } catch (ResourceAccessException e) {
-      return Failure.of(
-          isTimeout(e) ? ImageReadingFailureType.TIMEOUT : ImageReadingFailureType.TRANSPORT_ERROR,
-          e.getMessage());
+      return Called.of(
+          Failure.of(
+              isTimeout(e)
+                  ? ImageReadingFailureType.TIMEOUT
+                  : ImageReadingFailureType.TRANSPORT_ERROR,
+              e.getMessage()));
     } catch (RestClientException e) {
-      return Failure.of(ImageReadingFailureType.TRANSPORT_ERROR, e.getMessage());
+      return Called.of(Failure.of(ImageReadingFailureType.TRANSPORT_ERROR, e.getMessage()));
     }
 
     if (response.status() < 200 || response.status() >= 300) {
-      return httpFailure(response);
+      return new Called(httpFailure(response), response.requestId());
     }
-    return mapper.toResult(response.body(), response.status());
+    return new Called(mapper.toResult(response.body(), response.status()), response.requestId());
   }
 
   private boolean isTimeout(Throwable e) {
@@ -154,29 +160,15 @@ public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
                   ? ImageReadingFailureType.PROVIDER_UNAVAILABLE
                   : ImageReadingFailureType.INVALID_RESPONSE;
         };
-    return new Failure(type, status, null, errorMessage(response.body()));
+    return new Failure(
+        type, status, null, ProviderErrorSummary.of(status, response.body(), objectMapper));
   }
 
-  private String errorMessage(String body) {
-    if (body == null || body.isBlank()) {
-      return "";
+  private record RawResponse(int status, String requestId, String body) {}
+
+  private record Called(ImageReadingResult result, String requestId) {
+    static Called of(ImageReadingResult result) {
+      return new Called(result, null);
     }
-    try {
-      JsonNode message = objectMapper.readTree(body).path("error").path("message");
-      if (message.isTextual()) {
-        return truncate(message.asText());
-      }
-    } catch (JacksonException e) {
-      log.debug("[ImageReading:OpenAI] 오류 본문이 JSON이 아니어서 원문을 사용한다");
-    }
-    return truncate(body);
   }
-
-  private String truncate(String value) {
-    return value.length() <= MAX_ERROR_MESSAGE_LENGTH
-        ? value
-        : value.substring(0, MAX_ERROR_MESSAGE_LENGTH);
-  }
-
-  private record RawResponse(int status, String body) {}
 }
