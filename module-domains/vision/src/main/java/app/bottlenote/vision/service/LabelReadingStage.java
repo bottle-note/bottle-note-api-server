@@ -85,7 +85,10 @@ class LabelReadingStage {
             read ->
                 read instanceof LabelReading.Read ? StageOutcome.COMPLETED : StageOutcome.FAILED);
     return switch (reading) {
-      case LabelReading.Failed failed -> new Result.Failed(failed);
+      case LabelReading.Failed failed -> {
+        trace.labelReadFailed(failed);
+        yield new Result.Failed(failed);
+      }
       case LabelReading.Read read -> {
         labelReadingCache.save(key, read);
         trace.labelRead(read, false);

@@ -48,6 +48,14 @@ final class AnalysisTrace {
     }
   }
 
+  /** 판독은 실패했어도 공급자가 응답했으면 그 모델과 사용량을 기록한다. */
+  void labelReadFailed(LabelReading.Failed failed) {
+    if (failed.respondedModel() != null) {
+      this.model = failed.respondedModel();
+    }
+    this.usage = usage.plus(failed.usage());
+  }
+
   AnalysisReport report() {
     return new AnalysisReport(
         null, photoFingerprint, gate, labelCacheHit, model, usage, stages, elapsedSince(startedAt));

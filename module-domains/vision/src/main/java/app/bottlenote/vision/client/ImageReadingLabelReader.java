@@ -26,12 +26,6 @@ import org.springframework.stereotype.Component;
 @Component
 public class ImageReadingLabelReader implements LabelReader {
   static final String SCHEMA_NAME = "bottle_label";
-  private static final List<String> REQUIRED_BOOLEANS = List.of("bottle", "labelLegible");
-  private static final List<String> REQUIRED_STRINGS =
-      List.of("englishName", "koreanName", "visibleText");
-  // 출력 스키마에서는 필수지만 이전 형식의 판독에는 없을 수 있다
-  private static final List<String> LEGACY_OPTIONAL_STRINGS =
-      List.of("caskText", "editionText", "vintageText");
   static final Map<String, Object> SCHEMA = bottleLabelSchema();
 
   private final ImageReadingClient imageReadingClient;
@@ -55,7 +49,8 @@ public class ImageReadingLabelReader implements LabelReader {
         imageReadingClient.read(new ImageReadingRequest(instructions, photo, SCHEMA_NAME, SCHEMA));
     return switch (result) {
       case ImageReadingResult.Failure failure ->
-          new LabelReading.Failed(VisionFailureReason.from(failure.type()), failure.message());
+          LabelReading.Failed.withoutResponse(
+              VisionFailureReason.from(failure.type()), failure.message());
       case ImageReadingResult.Success success -> parse(success);
     };
   }
@@ -71,33 +66,24 @@ public class ImageReadingLabelReader implements LabelReader {
   }
 
   private LabelReading parse(ImageReadingResult.Success success) {
+    ModelUsage usage =
+        new ModelUsage(success.usage().inputTokens(), success.usage().outputTokens());
     try {
       JsonNode output = objectMapper.readTree(success.outputJson());
-      if (!hasLabelShape(output)) {
-        return invalidOutput();
+      if (!BottleLabelJson.hasLabelShape(output)) {
+        return invalidOutput(success, usage);
       }
-      BottleLabel label = objectMapper.treeToValue(output, BottleLabel.class);
-      ModelUsage usage =
-          new ModelUsage(success.usage().inputTokens(), success.usage().outputTokens());
-      return new LabelReading.Read(label, success.model(), usage);
+      return new LabelReading.Read(
+          objectMapper.treeToValue(output, BottleLabel.class), success.model(), usage);
     } catch (JsonProcessingException e) {
-      return invalidOutput();
+      return invalidOutput(success, usage);
     }
   }
 
-  // Jackson은 빠진 불리언을 채우거나 숫자·문자열을 불리언으로 바꾸므로 매핑 전에 노드 타입을 직접 확인한다
-  private static boolean hasLabelShape(JsonNode output) {
-    return output != null
-        && output.isObject()
-        && REQUIRED_BOOLEANS.stream().allMatch(name -> output.path(name).isBoolean())
-        && REQUIRED_STRINGS.stream().allMatch(name -> output.path(name).isTextual())
-        && LEGACY_OPTIONAL_STRINGS.stream()
-            .map(output::path)
-            .allMatch(node -> node.isMissingNode() || node.isNull() || node.isTextual());
-  }
-
-  private static LabelReading invalidOutput() {
-    return new LabelReading.Failed(VisionFailureReason.INVALID_LABEL_OUTPUT, "판독 결과가 라벨 형식이 아닙니다");
+  // 출력이 라벨 형식이 아니어도 공급자는 응답했으므로 응답 모델과 사용량은 실패 값에 담는다
+  private static LabelReading invalidOutput(ImageReadingResult.Success success, ModelUsage usage) {
+    return new LabelReading.Failed(
+        VisionFailureReason.INVALID_LABEL_OUTPUT, "판독 결과가 라벨 형식이 아닙니다", success.model(), usage);
   }
 
   private static String promptVersion(String instructions, ObjectMapper objectMapper) {
@@ -111,9 +97,12 @@ public class ImageReadingLabelReader implements LabelReader {
 
   private static Map<String, Object> bottleLabelSchema() {
     Map<String, Object> properties = new LinkedHashMap<>();
-    REQUIRED_BOOLEANS.forEach(name -> properties.put(name, Map.of("type", "boolean")));
-    REQUIRED_STRINGS.forEach(name -> properties.put(name, Map.of("type", "string")));
-    LEGACY_OPTIONAL_STRINGS.forEach(name -> properties.put(name, Map.of("type", "string")));
+    BottleLabelJson.REQUIRED_BOOLEANS.forEach(
+        name -> properties.put(name, Map.of("type", "boolean")));
+    BottleLabelJson.REQUIRED_STRINGS.forEach(
+        name -> properties.put(name, Map.of("type", "string")));
+    BottleLabelJson.LEGACY_OPTIONAL_STRINGS.forEach(
+        name -> properties.put(name, Map.of("type", "string")));
     Map<String, Object> schema = new LinkedHashMap<>();
     schema.put("type", "object");
     schema.put("properties", properties);

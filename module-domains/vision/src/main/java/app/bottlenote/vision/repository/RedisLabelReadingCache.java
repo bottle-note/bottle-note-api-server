@@ -1,10 +1,12 @@
 package app.bottlenote.vision.repository;
 
+import app.bottlenote.vision.client.BottleLabelJson;
 import app.bottlenote.vision.config.VisionProperties;
 import app.bottlenote.vision.domain.LabelCacheKey;
 import app.bottlenote.vision.domain.LabelReading;
 import app.bottlenote.vision.domain.LabelReadingCache;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
@@ -35,8 +37,12 @@ public class RedisLabelReadingCache implements LabelReadingCache {
       return Optional.empty();
     }
     try {
-      // JSON null은 값이 없는 것으로 본다
-      return Optional.ofNullable(objectMapper.readValue(value, LabelReading.Read.class));
+      JsonNode reading = objectMapper.readTree(value);
+      if (isCompleteReading(reading)) {
+        return Optional.of(objectMapper.treeToValue(reading, LabelReading.Read.class));
+      }
+      log.warn("[Vision] 판독 캐시 값의 형식이 맞지 않아 다시 판독합니다 key={}", redisKey(key));
+      return Optional.empty();
     } catch (JsonProcessingException e) {
       log.warn("[Vision] 판독 캐시 값을 읽지 못해 다시 판독합니다 key={}", redisKey(key));
       return Optional.empty();
@@ -55,6 +61,16 @@ public class RedisLabelReadingCache implements LabelReadingCache {
     } catch (JsonProcessingException e) {
       throw new IllegalStateException("판독 결과를 직렬화할 수 없습니다", e);
     }
+  }
+
+  // 판독 어댑터와 같은 라벨 검사를 써서 자동 변환된 손상 값이 적중하지 않게 한다
+  private static boolean isCompleteReading(JsonNode reading) {
+    JsonNode usage = reading.path("usage");
+    return reading.isObject()
+        && BottleLabelJson.hasLabelShape(reading.path("label"))
+        && reading.path("model").isTextual()
+        && usage.path("inputTokens").isIntegralNumber()
+        && usage.path("outputTokens").isIntegralNumber();
   }
 
   private static String redisKey(LabelCacheKey key) {

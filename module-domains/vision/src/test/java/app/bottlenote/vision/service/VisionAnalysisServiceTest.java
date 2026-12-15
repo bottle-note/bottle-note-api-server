@@ -232,6 +232,25 @@ class VisionAnalysisServiceTest {
     }
 
     @Test
+    @DisplayName("공급자가 응답했지만 출력이 잘못되면 캐시하지 않고 응답 모델과 판정·판독 토큰 합계를 기록한다")
+    void 잘못된_출력도_사용량을_기록한다() {
+      byte[] photo = jpeg(400, 200);
+      pipeline.reader.rejectsOutput();
+
+      VisionAnalysisResult first = analyze(photo);
+      VisionAnalysisResult second = analyze(photo);
+
+      VisionAnalysis saved = savedAnalysis(first);
+      assertThat(saved.getOutcome()).isEqualTo(VisionOutcome.FAILED);
+      assertThat(saved.getFailureReason()).isEqualTo(VisionFailureReason.INVALID_LABEL_OUTPUT);
+      assertThat(saved.getModel()).isEqualTo(FakeLabelReader.MODEL);
+      assertThat(saved.getInputTokens()).isEqualTo(130);
+      assertThat(saved.getOutputTokens()).isEqualTo(25);
+      assertThat(outcomeOf(second, LABEL_CACHE)).isEqualTo(MISS);
+      assertThat(pipeline.reader.callCount()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("같은 사진이어도 설정 모델이 바뀌면 캐시를 쓰지 않고 다시 판독한다")
     void 설정_모델이_바뀌면_다시_판독한다() {
       byte[] photo = jpeg(400, 200);
