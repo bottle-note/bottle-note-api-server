@@ -2,6 +2,7 @@ package app.bottlenote.common.file.service;
 
 import app.bottlenote.common.annotation.ThirdPartyService;
 import app.bottlenote.common.file.PreSignUrlProvider;
+import app.bottlenote.common.file.StorageObjectRules;
 import app.bottlenote.common.file.dto.request.ImageUploadRequest;
 import app.bottlenote.common.file.dto.request.ResourceLogRequest;
 import app.bottlenote.common.file.dto.response.ImageUploadItem;
@@ -34,7 +35,7 @@ public class ImageUploadService implements PreSignUrlProvider {
     this.resourceCommandService = resourceCommandService;
     this.s3Presigner = s3Presigner;
     this.imageBucketName = imageBucketName;
-    this.cloudFrontUrl = normalizeCloudFrontUrl(cloudFrontUrl);
+    this.cloudFrontUrl = StorageObjectRules.normalizeBaseUrl(cloudFrontUrl);
   }
 
   /**
@@ -96,7 +97,7 @@ public class ImageUploadService implements PreSignUrlProvider {
 
   @Override
   public String generateViewUrl(String cloudFrontUrl, String imageKey) {
-    return normalizeCloudFrontUrl(cloudFrontUrl) + PATH_DELIMITER + imageKey;
+    return StorageObjectRules.viewUrl(cloudFrontUrl, imageKey);
   }
 
   @Override
@@ -139,13 +140,5 @@ public class ImageUploadService implements PreSignUrlProvider {
   private String extractImageKey(String viewUrl) {
     int lastSlashOfCloudFront = cloudFrontUrl.length() + 1;
     return viewUrl.substring(lastSlashOfCloudFront);
-  }
-
-  private String normalizeCloudFrontUrl(String url) {
-    String normalized = url;
-    while (normalized.endsWith(PATH_DELIMITER)) {
-      normalized = normalized.substring(0, normalized.length() - 1);
-    }
-    return normalized;
   }
 }

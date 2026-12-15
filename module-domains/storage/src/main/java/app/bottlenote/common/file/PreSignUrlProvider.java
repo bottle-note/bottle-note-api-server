@@ -1,13 +1,9 @@
 package app.bottlenote.common.file;
 
 import static app.bottlenote.common.file.exception.FileExceptionCode.EXPIRY_TIME_RANGE_INVALID;
-import static app.bottlenote.common.file.exception.FileExceptionCode.INVALID_ROOT_PATH;
 import static app.bottlenote.common.file.exception.FileExceptionCode.INVALID_UPLOAD_SIZE;
-import static app.bottlenote.common.file.exception.FileExceptionCode.UNSUPPORTED_CONTENT_TYPE;
-import static java.time.format.DateTimeFormatter.ofPattern;
 
 import app.bottlenote.common.file.exception.FileException;
-import java.time.LocalDate;
 import java.util.Calendar;
 import java.util.Map;
 import java.util.Objects;
@@ -16,27 +12,17 @@ import java.util.regex.Pattern;
 
 public interface PreSignUrlProvider {
 
-  Map<String, String> ALLOWED_CONTENT_TYPES =
-      Map.of(
-          "image/jpeg", "jpg",
-          "image/png", "png",
-          "image/webp", "webp",
-          "image/gif", "gif",
-          "image/svg+xml", "svg",
-          "video/mp4", "mp4",
-          "application/pdf", "pdf");
+  Map<String, String> ALLOWED_CONTENT_TYPES = StorageObjectRules.ALLOWED_CONTENT_TYPES;
 
-  String PATH_DELIMITER = "/";
+  String PATH_DELIMITER = StorageObjectRules.PATH_DELIMITER;
   String KEY_DELIMITER = "-";
 
   // 요청 한 번에 발급할 수 있는 최대 업로드 개수
   long MAX_UPLOAD_SIZE = 50;
 
-  // 앞뒤 구분자를 포함한 rootPath의 최대 길이
-  int MAX_ROOT_PATH_LENGTH = 100;
+  int MAX_ROOT_PATH_LENGTH = StorageObjectRules.MAX_ROOT_PATH_LENGTH;
 
-  // 앞뒤 구분자를 제거한 rootPath 형식 (영문·숫자·_·- 세그먼트를 /로 연결)
-  Pattern ROOT_PATH_PATTERN = Pattern.compile("[A-Za-z0-9_-]+(/[A-Za-z0-9_-]+)*");
+  Pattern ROOT_PATH_PATTERN = StorageObjectRules.ROOT_PATH_PATTERN;
 
   /**
    * PreSignUrl을 생성한다.
@@ -65,22 +51,10 @@ public interface PreSignUrlProvider {
    * @return 생성된 오브젝트 키
    */
   default String getImageKey(String rootPath, Long index, String contentType) {
-    rootPath = stripPathDelimiter(rootPath);
-
-    String normalized = contentType.strip().toLowerCase();
-    int semicolon = normalized.indexOf(';');
-    if (semicolon > 0) {
-      normalized = normalized.substring(0, semicolon).strip();
-    }
-    String extension = ALLOWED_CONTENT_TYPES.get(normalized);
-    if (extension == null) {
-      throw new FileException(UNSUPPORTED_CONTENT_TYPE);
-    }
-
-    String uploadAt = LocalDate.now().format(ofPattern("yyyyMMdd"));
+    String extension =
+        StorageObjectRules.extensionOf(StorageObjectRules.normalizeContentType(contentType));
     String imageId = index + KEY_DELIMITER + UUID.randomUUID() + "." + extension;
-
-    return rootPath + PATH_DELIMITER + uploadAt + PATH_DELIMITER + imageId;
+    return StorageObjectRules.objectKey(StorageObjectRules.stripPathDelimiter(rootPath), imageId);
   }
 
   /**
@@ -93,12 +67,7 @@ public interface PreSignUrlProvider {
     if (uploadSize == null || uploadSize < 1 || uploadSize > MAX_UPLOAD_SIZE) {
       throw new FileException(INVALID_UPLOAD_SIZE);
     }
-    if (rootPath == null || rootPath.isBlank() || rootPath.length() > MAX_ROOT_PATH_LENGTH) {
-      throw new FileException(INVALID_ROOT_PATH);
-    }
-    if (!ROOT_PATH_PATTERN.matcher(stripPathDelimiter(rootPath)).matches()) {
-      throw new FileException(INVALID_ROOT_PATH);
-    }
+    StorageObjectRules.validateRootPath(rootPath);
   }
 
   /**
@@ -117,15 +86,5 @@ public interface PreSignUrlProvider {
     Calendar expiryTime = Calendar.getInstance();
     expiryTime.add(Calendar.MINUTE, minutes);
     return expiryTime;
-  }
-
-  private String stripPathDelimiter(String rootPath) {
-    if (rootPath.startsWith(PATH_DELIMITER)) {
-      rootPath = rootPath.substring(1);
-    }
-    if (rootPath.endsWith(PATH_DELIMITER)) {
-      rootPath = rootPath.substring(0, rootPath.length() - 1);
-    }
-    return rootPath;
   }
 }
