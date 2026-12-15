@@ -3,6 +3,7 @@ package app.external.systemone.openai;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import app.external.LogCapture;
+import app.external.http.HttpProviderTransport;
 import app.external.media.InputImage;
 import app.external.systemone.ExplosiveState;
 import app.external.systemone.StubProviderServer;
@@ -14,7 +15,6 @@ import app.external.systemone.dto.response.SystemOneResult;
 import app.external.systemone.dto.response.SystemOneResult.Failure;
 import app.external.systemone.dto.response.SystemOneResult.Success;
 import app.external.systemone.http.AbstractHttpSystemOneClient;
-import app.external.systemone.http.SystemOneHttpTransport;
 import app.external.systemone.openai.config.OpenAiDecisionsProperties;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -415,7 +415,7 @@ class DefaultOpenAiSystemOneClientTest {
 
   private DefaultOpenAiSystemOneClient client(OpenAiDecisionsProperties properties) {
     return new DefaultOpenAiSystemOneClient(
-        SystemOneHttpTransport.create(
+        HttpProviderTransport.create(
             RestClient.builder(), properties, DefaultOpenAiSystemOneClient.DECISIONS_PATH),
         new OpenAiDecisionsMapper(objectMapper),
         properties,

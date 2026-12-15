@@ -1,7 +1,7 @@
 package app.external.systemone.jev.config;
 
+import app.external.http.HttpProviderTransport;
 import app.external.systemone.SystemOneClient;
-import app.external.systemone.http.SystemOneHttpTransport;
 import app.external.systemone.jev.DefaultJevSystemOneClient;
 import app.external.systemone.jev.v1.JevV1Mapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -24,8 +24,8 @@ public class JevClientConfig {
   @Bean
   public SystemOneClient jevSystemOneClient(
       RestClient.Builder restClientBuilder, JevProperties properties, ObjectMapper objectMapper) {
-    SystemOneHttpTransport transport =
-        SystemOneHttpTransport.create(
+    HttpProviderTransport transport =
+        HttpProviderTransport.create(
             restClientBuilder, properties, DefaultJevSystemOneClient.SYSTEM_ONE_PATH);
     return new DefaultJevSystemOneClient(
         transport, new JevV1Mapper(objectMapper), properties, objectMapper);
