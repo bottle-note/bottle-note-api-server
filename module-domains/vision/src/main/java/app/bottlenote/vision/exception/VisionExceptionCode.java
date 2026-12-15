@@ -10,6 +10,7 @@ public enum VisionExceptionCode implements ExceptionCode {
 
   // 업로드 요청 자체의 오류
   PHOTO_REQUIRED(HttpStatus.BAD_REQUEST, "분석할 사진이 없거나 올바른 multipart 요청이 아닙니다."),
+  PHOTO_SINGLE_REQUIRED(HttpStatus.BAD_REQUEST, "사진은 photo 필드에 한 장만 보내야 합니다."),
 
   // 전처리 거절
   PHOTO_UNSUPPORTED_FORMAT(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "JPEG와 HEIC·HEIF 사진만 분석할 수 있습니다."),
