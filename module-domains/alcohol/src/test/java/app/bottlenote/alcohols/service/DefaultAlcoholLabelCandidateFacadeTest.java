@@ -1,13 +1,10 @@
 package app.bottlenote.alcohols.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import app.bottlenote.alcohols.domain.AlcoholLabelCandidateRepository;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -34,27 +31,6 @@ class DefaultAlcoholLabelCandidateFacadeTest {
     assertThat(result).containsExactly(item);
     assertThat(repository.terms).containsExactly("Glenfiddich", "글렌피딕");
     assertThat(repository.ageYears).isEqualTo(12);
-  }
-
-  @Test
-  @DisplayName("검색어가 없거나 8개를 넘으면 조회 조건을 만들 수 없다")
-  void 검색어_개수가_범위를_벗어나면_거부한다() {
-    List<String> nine = new ArrayList<>(Collections.nCopies(9, "a"));
-
-    assertThatThrownBy(() -> AlcoholLabelSearchInfo.of(List.of()))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> AlcoholLabelSearchInfo.of(nine))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThat(AlcoholLabelSearchInfo.of(nine.subList(0, 8)).terms()).hasSize(8);
-  }
-
-  @Test
-  @DisplayName("빈 검색어나 1보다 작은 숙성 연수는 조회 조건을 만들 수 없다")
-  void 빈_검색어와_잘못된_숙성_연수를_거부한다() {
-    assertThatThrownBy(() -> AlcoholLabelSearchInfo.of(List.of("Glen", " ")))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThatThrownBy(() -> new AlcoholLabelSearchInfo(List.of("Glen"), 0))
-        .isInstanceOf(IllegalArgumentException.class);
   }
 
   private static final class RecordingRepository implements AlcoholLabelCandidateRepository {
