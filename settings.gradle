@@ -15,6 +15,7 @@ include('bottlenote-notification')
 include('bottlenote-analytics')
 include('bottlenote-content')
 include('bottlenote-access-control')
+include('bottlenote-vision')
 
 project(':bottlenote-user').projectDir = file('module-domains/user')
 project(':bottlenote-alcohol').projectDir = file('module-domains/alcohol')
@@ -26,6 +27,7 @@ project(':bottlenote-notification').projectDir = file('module-domains/notificati
 project(':bottlenote-analytics').projectDir = file('module-domains/analytics')
 project(':bottlenote-content').projectDir = file('module-domains/content')
 project(':bottlenote-access-control').projectDir = file('module-domains/access-control')
+project(':bottlenote-vision').projectDir = file('module-domains/vision')
 
 project(':bottlenote-foundation').projectDir = file('module-shared/foundation')
 project(':bottlenote-observability').projectDir = file('module-shared/observability')

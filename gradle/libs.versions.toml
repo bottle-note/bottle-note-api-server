@@ -35,6 +35,9 @@ ahocorasick = "0.6.3"
 # AWS
 aws-sdk = "2.44.3"
 
+# Image
+heic-decoder = "1.0.2"
+
 # Testing
 testng = "7.7.0"
 testcontainers = "1.21.4"
@@ -123,6 +126,9 @@ ahocorasick = { module = "org.ahocorasick:ahocorasick", version.ref = "ahocorasi
 # AWS
 aws-sdk-bom = { module = "software.amazon.awssdk:bom", version.ref = "aws-sdk" }
 aws-sdk-s3 = { module = "software.amazon.awssdk:s3" }
+
+# Image
+heic-decoder = { module = "io.github.valuya:heic-decoder", version.ref = "heic-decoder" }
 
 # Monitoring & Observability - OpenTelemetry
 opentelemetry-bom = { module = "io.opentelemetry:opentelemetry-bom", version.ref = "opentelemetry" }

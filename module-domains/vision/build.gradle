@@ -1,0 +1,29 @@
+dependencies {
+	api project(':bottlenote-foundation')
+	implementation project(':bottlenote-alcohol')
+	implementation project(':bottlenote-storage')
+	implementation libs.spring.boot.starter.web
+	implementation libs.spring.boot.starter.data.jpa
+	implementation libs.spring.boot.starter.data.redis
+	implementation libs.hypersistence.utils
+	implementation libs.heic.decoder
+
+	testImplementation libs.bundles.testcontainers.complete
+	testRuntimeOnly libs.mysql.connector.j
+	testImplementation testFixtures(project(':bottlenote-vision'))
+	testImplementation testFixtures(project(':bottlenote-foundation'))
+	testImplementation testFixtures(project(':bottlenote-alcohol'))
+	testImplementation testFixtures(project(':bottlenote-storage'))
+
+	testFixturesImplementation libs.lombok
+	testFixturesAnnotationProcessor libs.lombok
+	testFixturesImplementation libs.spring.boot.starter.test
+	testFixturesImplementation libs.spring.boot.starter.data.jpa
+	testFixturesImplementation testFixtures(project(':bottlenote-foundation'))
+}
+
+// 엔티티 매핑 통합 테스트가 서브모듈의 Flyway 원본으로 스키마를 만든다
+tasks.withType(Test).configureEach {
+	systemProperty 'vision.migration.dir',
+			rootProject.file('git.environment-variables/storage/db/migration').absolutePath
+}

@@ -26,7 +26,7 @@ This file provides shared project instructions for Codex and Claude Code.
 
 ## 모듈 구조
 
-현재 `settings.gradle`에는 15개 모듈이 있다. `bottlenote-mono`의 소스와 build 설정은 제거했다. Gradle 프로젝트명에는 `bottlenote-` 접두사를 붙인다.
+현재 `settings.gradle`에는 16개 모듈이 있다. `bottlenote-mono`의 소스와 build 설정은 제거했다. Gradle 프로젝트명에는 `bottlenote-` 접두사를 붙인다.
 
 | 모듈 | 소유하는 코드 |
 |---|---|
@@ -42,10 +42,11 @@ This file provides shared project instructions for Codex and Claude Code.
 | analytics | 방문·통계 |
 | content | 배너·캠페인·스펙 기반 큐레이션(AdminSpecBasedCurationService) |
 | access-control | IP 접근 제어 |
+| vision | 라벨 사진 분석 파이프라인(전처리·판독·매칭)과 분석 기록·등록 요청 |
 | observability | 관측 공통 기능 |
 | test-support | 업무를 모르는 컨테이너 설정·데이터 정리·webhook 테스트 대역 |
 
-실행 앱 2개는 루트에 둔다. 업무 모듈 10개는 `module-domains/{이름}`, foundation·observability·test-support는 `module-shared/{이름}`에 둔다. `settings.gradle`에서 각 폴더를 기존 Gradle 프로젝트명에 `projectDir`로 연결한다.
+실행 앱 2개는 루트에 둔다. 업무 모듈 11개는 `module-domains/{이름}`, foundation·observability·test-support는 `module-shared/{이름}`에 둔다. `settings.gradle`에서 각 폴더를 기존 Gradle 프로젝트명에 `projectDir`로 연결한다.
 
 모듈명은 패키지명과 같지 않을 수 있다. 파일 위치와 build 의존을 함께 확인한다. `query`와 `web-support` 모듈은 만들지 않았다. 조회는 사용하는 앱에 두고, 인증과 마스킹은 user에, 별점 규칙과 웹 변환 설정은 community에 두었다.
 
@@ -60,6 +61,7 @@ This file provides shared project instructions for Codex and Claude Code.
 - notification → foundation, user, community, support
 - content → foundation, user, alcohol, community, analytics
 - access-control → foundation, user
+- vision → foundation, alcohol, storage
 
 Product는 필요한 업무 라이브러리를 직접 선언하며, 흡수한 admin API도 같은 선언을 쓴다. Product와 Batch는 서로를 의존하지 않는다. Batch main은 foundation, alcohol, community, support를 직접 선언하고 test에서는 user도 직접 쓴다.
 
