@@ -49,6 +49,17 @@ class AdminApiRouteIntegrationTest extends AdminApiIntegrationTestSupport {
           "GET /api/v1/openapi.json produces=application/json",
           "GET /api/v1/openapi.json.yaml produces=application/vnd.oai.openapi");
 
+  // main baseline 이후 추가한 라벨 사진 분석 admin 라우트. main admin 앱 baseline에는 없다.
+  static final Set<String> VISION_ROUTES =
+      Set.of(
+          "DELETE /admin/api/v1/vision/analyses/{analysisId}",
+          "GET /admin/api/v1/vision/analyses",
+          "GET /admin/api/v1/vision/analyses/{analysisId}",
+          "GET /admin/api/v1/vision/registration-requests",
+          "GET /admin/api/v1/vision/registration-requests/{registrationId}",
+          "POST /admin/api/v1/vision/analyses consumes=multipart/form-data",
+          "POST /admin/api/v1/vision/registration-requests");
+
   @Autowired
   @Qualifier("requestMappingHandlerMapping")
   private RequestMappingHandlerMapping handlerMapping;
@@ -58,9 +69,24 @@ class AdminApiRouteIntegrationTest extends AdminApiIntegrationTestSupport {
   @Test
   @DisplayName("admin 컨트롤러 라우트를 셀 때 main admin 앱의 외부 URL 156개와 매핑 조건까지 같다")
   void admin_컨트롤러_라우트는_main_admin_앱과_같다() throws IOException {
-    Set<String> adminRoutes = routesOf(handler -> AdminApi.INSTANCE.isAdminController(handler));
+    Set<String> adminRoutes =
+        routesOf(
+            handler ->
+                AdminApi.INSTANCE.isAdminController(handler) && !isVisionController(handler));
 
     assertThat(adminRoutes).hasSize(156).isEqualTo(baseline("baseline/admin-routes-main.txt"));
+  }
+
+  @Test
+  @DisplayName("라벨 사진 분석 컨트롤러 라우트를 셀 때 /admin/api/v1 아래 7개이고 인증이 필요하다")
+  void vision_라우트는_admin_prefix_아래_7개다() {
+    Set<String> visionRoutes = routesOf(AdminApiRouteIntegrationTest::isVisionController);
+
+    assertThat(visionRoutes).isEqualTo(VISION_ROUTES);
+  }
+
+  static boolean isVisionController(Class<?> handler) {
+    return handler.getPackageName().equals(AdminApi.VISION_PACKAGE);
   }
 
   @Test
@@ -143,7 +169,7 @@ class AdminApiRouteIntegrationTest extends AdminApiIntegrationTestSupport {
 
     assertThat(violations).isEmpty();
     // 공개 경로는 로그인, 토큰 재발급, 에이전트 로그인 세 개뿐이다
-    assertThat(requiredAuth).isEqualTo(156 - 3);
+    assertThat(requiredAuth).isEqualTo(156 + VISION_ROUTES.size() - 3);
   }
 
   @Test

@@ -208,7 +208,7 @@ class AdminApiSecurityIntegrationTest extends AdminApiIntegrationTestSupport {
     routes.sort(
         Comparator.comparing((AdminRoute route) -> WITHDRAW.equals(route.display()))
             .thenComparing(AdminRoute::display));
-    assertThat(routes).hasSize(156);
+    assertThat(routes).hasSize(156 + AdminApiRouteIntegrationTest.VISION_ROUTES.size());
     return routes;
   }
 

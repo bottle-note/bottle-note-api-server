@@ -11,6 +11,7 @@ import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionAnalysisResult;
+import app.bottlenote.vision.domain.VisionPage;
 import app.bottlenote.vision.domain.VisionRegistration;
 import app.bottlenote.vision.domain.VisionRegistrationRepository;
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
@@ -129,6 +130,16 @@ class VisionAnalysisIntegrationTest extends IntegrationTestSupport {
     @Override
     public VisionRegistration save(VisionRegistration registration) {
       return delegate.save(registration);
+    }
+
+    @Override
+    public Optional<VisionRegistration> findById(Long id) {
+      return delegate.findById(id);
+    }
+
+    @Override
+    public VisionPage<VisionRegistration> findPage(int page, int size) {
+      return delegate.findPage(page, size);
     }
 
     @Override

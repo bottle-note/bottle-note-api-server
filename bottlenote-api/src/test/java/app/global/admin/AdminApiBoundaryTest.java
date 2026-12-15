@@ -156,6 +156,88 @@ class AdminApiBoundaryTest {
         .isNull();
   }
 
+  @Test
+  @DisplayName("사진 분석 업로드가 handler 결정 전에 크기 초과로 거절되면 엑셀 코드가 아니라 PHOTO_TOO_LARGE 413으로 응답한다")
+  void handler_전_사진_분석_크기_초과는_vision_코드() throws Exception {
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    var result =
+        resolver()
+            .resolveException(
+                new MockHttpServletRequest("POST", "/admin/api/v1/vision/analyses"),
+                response,
+                null,
+                new MaxUploadSizeExceededException(-1));
+
+    assertThat(result).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(413);
+    JsonNode body = new ObjectMapper().readTree(response.getContentAsByteArray());
+    assertThat(body.at("/success").asBoolean()).isFalse();
+    assertThat(body.at("/errors/0/code").asText()).isEqualTo("PHOTO_TOO_LARGE");
+  }
+
+  @Test
+  @DisplayName("사진 분석 업로드가 multipart 형식 오류로 거절되면 PHOTO_REQUIRED 400으로 응답한다")
+  void handler_전_사진_분석_형식_오류는_vision_코드() throws Exception {
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    var result =
+        resolver()
+            .resolveException(
+                new MockHttpServletRequest("POST", "/admin/api/v1/vision/analyses"),
+                response,
+                null,
+                new MultipartException("parse failure"));
+
+    assertThat(result).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(400);
+    JsonNode body = new ObjectMapper().readTree(response.getContentAsByteArray());
+    assertThat(body.at("/errors/0/code").asText()).isEqualTo("PHOTO_REQUIRED");
+  }
+
+  @Test
+  @DisplayName("사진 분석 업로드가 multipart가 아닌 Content-Type으로 거절되면 PHOTO_REQUIRED 400으로 응답하고 다른 경로는 넘긴다")
+  void handler_전_사진_분석_content_type_불일치는_vision_코드() throws Exception {
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    var result =
+        resolver()
+            .resolveException(
+                new MockHttpServletRequest("POST", "/admin/api/v1/vision/analyses"),
+                response,
+                null,
+                new org.springframework.web.HttpMediaTypeNotSupportedException("application/json"));
+
+    assertThat(result).isNotNull();
+    assertThat(response.getStatus()).isEqualTo(400);
+    JsonNode body = new ObjectMapper().readTree(response.getContentAsByteArray());
+    assertThat(body.at("/errors/0/code").asText()).isEqualTo("PHOTO_REQUIRED");
+    assertThat(
+            resolver()
+                .resolveException(
+                    new MockHttpServletRequest("POST", "/admin/api/v1/banners"),
+                    new MockHttpServletResponse(),
+                    null,
+                    new org.springframework.web.HttpMediaTypeNotSupportedException("text/plain")))
+        .isNull();
+  }
+
+  @Test
+  @DisplayName("사진 분석 경로와 비슷한 다른 admin 업로드는 계속 엑셀 처리기 응답을 쓴다")
+  void 다른_admin_업로드는_엑셀_코드를_유지한다() throws Exception {
+    MockHttpServletResponse response = new MockHttpServletResponse();
+
+    resolver()
+        .resolveException(
+            new MockHttpServletRequest("POST", "/admin/api/v1/vision/analyses/1"),
+            response,
+            null,
+            new MaxUploadSizeExceededException(-1));
+
+    JsonNode body = new ObjectMapper().readTree(response.getContentAsByteArray());
+    assertThat(body.at("/errors/0/code").asText()).isEqualTo("EXCEL_FILE_TOO_LARGE");
+  }
+
   private static AdminMultipartFailureResolver resolver() {
     return new AdminMultipartFailureResolver(
         new AdminAlcoholExcelExceptionHandler(), new MappingJackson2HttpMessageConverter());
