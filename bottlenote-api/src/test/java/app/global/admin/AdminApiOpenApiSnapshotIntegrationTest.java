@@ -3,6 +3,9 @@ package app.global.admin;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -44,12 +47,47 @@ class AdminApiOpenApiSnapshotIntegrationTest extends AdminApiIntegrationTestSupp
   @Test
   @DisplayName("admin 문서를 받을 때 main admin 문서와 paths 키, servers, operationId까지 같다")
   void admin_문서는_main과_같다() throws Exception {
-    JsonNode actual = fetch(AdminApi.DOCS_PATH);
+    JsonNode actual = withoutVision(fetch(AdminApi.DOCS_PATH));
     JsonNode expected = snapshot("baseline/admin-openapi-main.json");
 
     assertThat(actual.at("/servers/0/url").asText()).isEqualTo("http://localhost/admin/api");
     assertThat(pathKeys(actual)).isEqualTo(pathKeys(expected));
     assertThat(differences(expected, actual)).isEmpty();
+  }
+
+  // main baseline 이후 추가한 라벨 사진 분석 엔드포인트, 태그, 스키마를 뺀다. 이 부분은 vision OpenAPI 계약 테스트가 검사한다.
+  private static JsonNode withoutVision(JsonNode document) {
+    ObjectNode copy = document.deepCopy();
+    List<String> visionPaths = new ArrayList<>();
+    copy.path("paths")
+        .fieldNames()
+        .forEachRemaining(
+            path -> {
+              if (path.startsWith("/v1/vision/")) {
+                visionPaths.add(path);
+              }
+            });
+    ((ObjectNode) copy.path("paths")).remove(visionPaths);
+    ArrayNode tags = JsonNodeFactory.instance.arrayNode();
+    copy.path("tags")
+        .forEach(
+            tag -> {
+              if (!"라벨 사진 분석".equals(tag.path("name").asText())) {
+                tags.add(tag);
+              }
+            });
+    copy.set("tags", tags);
+    List<String> visionSchemas = new ArrayList<>();
+    copy.at("/components/schemas")
+        .fieldNames()
+        .forEachRemaining(
+            name -> {
+              if (name.startsWith("AdminVision")) {
+                visionSchemas.add(name);
+              }
+            });
+    ((ObjectNode) copy.at("/components/schemas")).remove(visionSchemas);
+    return copy;
   }
 
   private JsonNode fetch(String path) throws Exception {

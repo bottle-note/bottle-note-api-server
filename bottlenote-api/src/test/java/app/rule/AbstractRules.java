@@ -68,7 +68,8 @@ public abstract class AbstractRules {
     "app.bottlenote.review.presentation..",
     "app.bottlenote.statistics.presentation..",
     "app.bottlenote.support.help.presentation..",
-    "app.bottlenote.user.presentation.."
+    "app.bottlenote.user.presentation..",
+    "app.bottlenote.vision.presentation.."
   };
 
   /** 공유 패키지(alcohols.dto.response)에 놓인 이식 코드. 패키지로 나눌 수 없어 같은 파일의 클래스 이름으로 지정한다. */
