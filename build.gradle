@@ -65,7 +65,7 @@ subprojects {
 	}
 
 	// QueryDSL 설정 (업무 라이브러리, api에서 사용)
-	if (project.name in ['bottlenote-api', 'bottlenote-foundation', 'bottlenote-user', 'bottlenote-alcohol', 'bottlenote-storage', 'bottlenote-community', 'bottlenote-history', 'bottlenote-support', 'bottlenote-notification', 'bottlenote-analytics', 'bottlenote-content', 'bottlenote-access-control']) {
+	if (project.name in ['bottlenote-api', 'bottlenote-foundation', 'bottlenote-user', 'bottlenote-alcohol', 'bottlenote-storage', 'bottlenote-community', 'bottlenote-history', 'bottlenote-support', 'bottlenote-notification', 'bottlenote-analytics', 'bottlenote-content', 'bottlenote-access-control', 'bottlenote-vision']) {
 		tasks.named('compileJava', JavaCompile).configure {
 			options.getGeneratedSourceOutputDirectory().set(file(generated))
 		}
@@ -75,7 +75,7 @@ subprojects {
 	}
 
 	// Spotless 설정 (업무 라이브러리, api: Java)
-	if (project.name in ['bottlenote-api', 'bottlenote-foundation', 'bottlenote-user', 'bottlenote-alcohol', 'bottlenote-storage', 'bottlenote-community', 'bottlenote-history', 'bottlenote-support', 'bottlenote-notification', 'bottlenote-analytics', 'bottlenote-content', 'bottlenote-access-control']) {
+	if (project.name in ['bottlenote-api', 'bottlenote-foundation', 'bottlenote-user', 'bottlenote-alcohol', 'bottlenote-storage', 'bottlenote-community', 'bottlenote-history', 'bottlenote-support', 'bottlenote-notification', 'bottlenote-analytics', 'bottlenote-content', 'bottlenote-access-control', 'bottlenote-vision']) {
 		apply plugin: 'com.diffplug.spotless'
 
 		spotless {

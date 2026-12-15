@@ -15,6 +15,7 @@ dependencies {
 	implementation project(':bottlenote-analytics')
 	implementation project(':bottlenote-content')
 	implementation project(':bottlenote-access-control')
+	implementation project(':bottlenote-vision')
 	testImplementation testFixtures(project(':bottlenote-user'))
 	testImplementation testFixtures(project(':bottlenote-community'))
 	testImplementation testFixtures(project(':bottlenote-content'))
