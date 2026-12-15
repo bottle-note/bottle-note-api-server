@@ -29,7 +29,8 @@ class ModuleBoundaryRules {
           Map.entry("notification", Set.of("foundation", "user", "community", "support")),
           Map.entry("analytics", Set.of("foundation")),
           Map.entry("content", Set.of("foundation", "user", "alcohol", "community", "analytics")),
-          Map.entry("access-control", Set.of("foundation", "user")));
+          Map.entry("access-control", Set.of("foundation", "user")),
+          Map.entry("vision", Set.of("foundation", "alcohol", "storage")));
   private static final Map<String, String> REPRESENTATIVES =
       Map.ofEntries(
           Map.entry("access-control", "app.bottlenote.accesscontrol.constant.IpBanActorType"),
@@ -42,7 +43,8 @@ class ModuleBoundaryRules {
           Map.entry("notification", "app.bottlenote.notification.action.NotificationAction"),
           Map.entry("storage", "app.bottlenote.common.file.PreSignUrlProvider"),
           Map.entry("support", "app.bottlenote.support.business.constant.BusinessResultMessage"),
-          Map.entry("user", "app.bottlenote.agent.constant.AgentStatus"));
+          Map.entry("user", "app.bottlenote.agent.constant.AgentStatus"),
+          Map.entry("vision", "app.bottlenote.vision.domain.BottleLabel"));
 
   private final JavaClasses classes =
       new ClassFileImporter()
