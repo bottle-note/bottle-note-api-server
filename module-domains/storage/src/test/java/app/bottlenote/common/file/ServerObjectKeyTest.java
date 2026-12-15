@@ -110,6 +110,23 @@ class ServerObjectKeyTest {
         () -> ServerObjectKey.restore(expectedRootPath, key), FileExceptionCode.INVALID_ROOT_PATH);
   }
 
+  @ParameterizedTest(name = "rootPath={0}, extension={1} -> {2}")
+  @CsvSource({
+    "../vision, jpg, INVALID_ROOT_PATH",
+    "/vision/, jpg, INVALID_ROOT_PATH",
+    "vision//analysis, jpg, INVALID_ROOT_PATH",
+    ", jpg, INVALID_ROOT_PATH",
+    "vision, heic, UNSUPPORTED_CONTENT_TYPE",
+    "vision, jpg/../x, UNSUPPORTED_CONTENT_TYPE",
+    "vision, , UNSUPPORTED_CONTENT_TYPE"
+  })
+  @DisplayName("검증을 거치지 않고 만든 ValidatedUpload로는 key를 발급하지 않고 발급 시점에 다시 거부한다")
+  void 검증을_우회한_key_발급을_거부한다(String rootPath, String extension, FileExceptionCode expected) {
+    ValidatedUpload bypassed = new ValidatedUpload(rootPath, "image/jpeg", extension);
+
+    assertCode(bypassed::newKey, expected);
+  }
+
   private static ServerObjectKey issue(String rootPath) {
     ValidatedUpload upload =
         ServerUploadPolicy.validate(new ServerUploadRequest(JPEG, "image/jpeg", rootPath));
