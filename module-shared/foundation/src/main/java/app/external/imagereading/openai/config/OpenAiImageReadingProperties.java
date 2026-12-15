@@ -17,8 +17,11 @@ public class OpenAiImageReadingProperties {
   private Duration readTimeout = Duration.ofSeconds(30);
   private Integer maxOutputTokens = 700;
 
-  /** 비어 있으면 요청에서 빼고 공급자 기본값을 쓴다. */
-  private String reasoningEffort;
+  /**
+   * 추론 강도. max_output_tokens에 추론 토큰이 포함되므로 공급자 기본값(medium)으로 두면 출력이 잘릴 수 있어 파일럿과 같은 low를 기본으로 보낸다.
+   * 비우면 요청에서 뺀다.
+   */
+  private String reasoningEffort = "low";
 
   public boolean hasApiKey() {
     return apiKey != null && !apiKey.isBlank();

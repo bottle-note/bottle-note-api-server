@@ -8,8 +8,10 @@ import app.external.imagereading.openai.config.OpenAiImageReadingProperties;
 import app.external.imagereading.openai.dto.OpenAiResponsesRequest;
 import app.external.imagereading.openai.dto.OpenAiResponsesResponse;
 import com.fasterxml.jackson.core.JacksonException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import java.util.List;
 
 /**
@@ -25,10 +27,10 @@ public class OpenAiResponsesMapper {
   private static final String INCOMPLETE_STATUS = "incomplete";
   private static final String COMPLETED_STATUS = "completed";
 
-  private final ObjectMapper objectMapper;
+  private final ObjectReader strictReader;
 
   public OpenAiResponsesMapper(ObjectMapper objectMapper) {
-    this.objectMapper = objectMapper;
+    this.strictReader = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
   }
 
   public OpenAiResponsesRequest toRequest(
@@ -52,25 +54,28 @@ public class OpenAiResponsesMapper {
   public ImageReadingResult toResult(String body, int httpStatus) {
     OpenAiResponsesResponse response;
     try {
-      response = objectMapper.readValue(body, OpenAiResponsesResponse.class);
+      response = strictReader.forType(OpenAiResponsesResponse.class).readValue(body);
     } catch (JacksonException e) {
+      // 해석 오류 메시지에 응답 일부가 섞이므로 원문을 담지 않는다
       return failure(
-          ImageReadingFailureType.INVALID_RESPONSE,
-          httpStatus,
-          null,
-          "응답 JSON을 해석할 수 없습니다: " + e.getOriginalMessage());
+          ImageReadingFailureType.INVALID_RESPONSE, httpStatus, null, "응답 JSON을 해석할 수 없습니다");
     }
     if (response == null) {
       return failure(ImageReadingFailureType.INVALID_RESPONSE, httpStatus, null, "응답 본문이 비어 있습니다");
     }
     String id = response.id();
+    String missing = missingMetadata(response);
+    if (missing != null) {
+      return failure(
+          ImageReadingFailureType.INVALID_RESPONSE, httpStatus, id, "응답에 " + missing + "가 없습니다");
+    }
     if (INCOMPLETE_STATUS.equals(response.status())) {
       String reason =
           response.incompleteDetails() == null ? "unknown" : response.incompleteDetails().reason();
       return failure(
           ImageReadingFailureType.INCOMPLETE, httpStatus, id, "응답이 완료되지 않았습니다: " + reason);
     }
-    if (response.status() != null && !COMPLETED_STATUS.equals(response.status())) {
+    if (!COMPLETED_STATUS.equals(response.status())) {
       return failure(
           ImageReadingFailureType.INVALID_RESPONSE,
           httpStatus,
@@ -104,15 +109,31 @@ public class OpenAiResponsesMapper {
           ImageReadingFailureType.INVALID_RESPONSE, httpStatus, id, "output_text가 JSON 객체가 아닙니다");
     }
     return new ImageReadingResult.Success(
-        id,
-        response.model() == null ? "" : response.model(),
-        toUsage(response.usage()),
-        outputJson);
+        id, response.model(), toUsage(response.usage()), outputJson);
   }
 
+  // 응답 ID, 모델, 상태는 기록과 판정에 쓰므로 없으면 계약 위반으로 본다
+  private String missingMetadata(OpenAiResponsesResponse response) {
+    if (isBlank(response.id())) {
+      return "id";
+    }
+    if (isBlank(response.model())) {
+      return "model";
+    }
+    if (isBlank(response.status())) {
+      return "status";
+    }
+    return null;
+  }
+
+  private static boolean isBlank(String value) {
+    return value == null || value.isBlank();
+  }
+
+  // 출력 전체가 JSON 객체 하나여야 한다. 뒤에 토큰이 더 붙으면 거부한다
   private boolean isJsonObject(String value) {
     try {
-      JsonNode node = objectMapper.readTree(value);
+      JsonNode node = strictReader.readTree(value);
       return node != null && node.isObject();
     } catch (JacksonException e) {
       return false;
