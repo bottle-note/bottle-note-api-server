@@ -30,6 +30,11 @@ public class InMemoryVisionRegistrationRepository implements VisionRegistrationR
   }
 
   @Override
+  public Optional<VisionRegistration> findByAnalysisIdForUpdate(Long analysisId) {
+    return findByAnalysisId(analysisId);
+  }
+
+  @Override
   public boolean existsByPhotoObjectKey(String photoObjectKey) {
     return requests.stream().anyMatch(r -> r.getPhotoObjectKey().equals(photoObjectKey));
   }

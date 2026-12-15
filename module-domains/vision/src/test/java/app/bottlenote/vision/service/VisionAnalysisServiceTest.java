@@ -14,6 +14,7 @@ import static app.bottlenote.vision.constant.VisionStage.PREPROCESS;
 import static app.bottlenote.vision.constant.VisionStage.SCORING;
 import static app.bottlenote.vision.fixture.VisionTestPhotos.jpeg;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
@@ -24,6 +25,7 @@ import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.CandidateAlcohol;
+import app.bottlenote.vision.domain.ModelUsage;
 import app.bottlenote.vision.domain.StageRecord;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisResult;
@@ -229,6 +231,20 @@ class VisionAnalysisServiceTest {
     }
 
     @Test
+    @DisplayName("같은 사진이어도 설정 모델이 바뀌면 캐시를 쓰지 않고 다시 판독한다")
+    void 설정_모델이_바뀌면_다시_판독한다() {
+      byte[] photo = jpeg(400, 200);
+      pipeline.reader.reads(GLENALLACHIE);
+      analyze(photo);
+      pipeline.reader.useModel("fake-label-reader-v2");
+
+      VisionAnalysisResult second = analyze(photo);
+
+      assertThat(outcomeOf(second, LABEL_CACHE)).isEqualTo(MISS);
+      assertThat(pipeline.reader.callCount()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("실패한 판독은 캐시하지 않아 같은 사진을 다시 판독한다")
     void 실패한_판독은_다시_호출한다() {
       byte[] photo = jpeg(400, 200);
@@ -345,6 +361,79 @@ class VisionAnalysisServiceTest {
               VisionAnalysisResult.Failed.class,
               failed -> assertThat(failed.reason()).isEqualTo(VisionFailureReason.RECORD_FAILED));
       assertThat(pipeline.storage.count()).isEqualTo(1);
+    }
+  }
+
+  @Nested
+  @DisplayName("기록 저장 실패의 사진 처리")
+  class RecordingFailures {
+
+    @Test
+    @DisplayName("저장 트랜잭션을 시작하지 못하면 기록이 없는 것이 확실하므로 올린 사진을 지운다")
+    void 트랜잭션_시작_실패는_사진을_지운다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.transactionManager.failBegin();
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result)
+          .isEqualTo(
+              new VisionAnalysisResult.Failed(
+                  result.report(), VisionStage.RECORD, VisionFailureReason.RECORD_FAILED));
+      assertThat(pipeline.storage.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("커밋 결과를 알 수 없으면 기록이 남았을 수 있으므로 사진을 지우지 않는다")
+    void 커밋_결과_불명은_사진을_남긴다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.transactionManager.failCommit();
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result)
+          .isInstanceOfSatisfying(
+              VisionAnalysisResult.Failed.class,
+              failed -> assertThat(failed.reason()).isEqualTo(VisionFailureReason.RECORD_FAILED));
+      assertThat(pipeline.storage.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("기록 값을 만들다 실패하면 사진을 올리기 전에 끝나 객체가 남지 않는다")
+    void 변환_실패는_업로드_전에_끝난다() {
+      pipeline.reader.reads(GLENALLACHIE, new ModelUsage(Long.MAX_VALUE, 0));
+
+      assertThatThrownBy(() -> analyze(jpeg(400, 200))).isInstanceOf(ArithmeticException.class);
+      assertThat(pipeline.storage.count()).isZero();
+      assertThat(pipeline.admission.heldSlots()).isZero();
+    }
+  }
+
+  @Nested
+  @DisplayName("자리 반납 실패")
+  class ReleaseFailures {
+
+    @Test
+    @DisplayName("반납에 실패해도 저장한 분석 결과를 돌려준다")
+    void 반납_실패가_성공_결과를_덮지_않는다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.catalog.respond(GLENALLACHIE_8, List.of(EIGHT));
+      pipeline.admission.failRelease();
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result).isInstanceOf(VisionAnalysisResult.Matched.class);
+      assertThat(savedAnalysis(result).getOutcome()).isEqualTo(VisionOutcome.MATCHED);
+    }
+
+    @Test
+    @DisplayName("분석이 예외로 끝나고 반납도 실패하면 원래 예외를 돌려준다")
+    void 반납_실패가_원래_예외를_덮지_않는다() {
+      IllegalStateException original = new IllegalStateException("판정 구현 오류");
+      pipeline.gate.throwing(original);
+      pipeline.admission.failRelease();
+
+      assertThatThrownBy(() -> analyze(jpeg(400, 200))).isSameAs(original);
     }
   }
 

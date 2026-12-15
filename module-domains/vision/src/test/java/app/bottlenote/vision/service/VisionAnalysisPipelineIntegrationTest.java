@@ -3,6 +3,7 @@ package app.bottlenote.vision.service;
 import static app.bottlenote.vision.fixture.VisionTestPhotos.heic;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
@@ -199,11 +200,51 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
     }
 
     @Test
+    @DisplayName("같은 분석에 등록 요청이 겹치면 뒤의 요청이 앞의 요청을 기다렸다가 같은 등록 ID를 받고 한 행만 남는다")
+    void 겹친_등록_요청은_같은_요청을_돌려받는다() throws Exception {
+      Long analysisId = noMatchAnalysis();
+      CountDownLatch locked = new CountDownLatch(1);
+      CountDownLatch proceed = new CountDownLatch(1);
+
+      CompletableFuture<Long> first =
+          CompletableFuture.supplyAsync(
+              () ->
+                  transaction.execute(
+                      status -> {
+                        Long id = registrationService.request(analysisId).id();
+                        locked.countDown();
+                        awaitLatch(proceed);
+                        return id;
+                      }));
+      awaitLatch(locked);
+      // 상위 트랜잭션이 먼저 일반 조회로 스냅샷을 만든 경우에도 앞의 요청을 봐야 한다
+      CompletableFuture<Long> second =
+          CompletableFuture.supplyAsync(
+              () ->
+                  transaction.execute(
+                      status -> {
+                        registrations.findByAnalysisId(analysisId);
+                        return registrationService.request(analysisId).id();
+                      }));
+      awaitLockWait();
+      proceed.countDown();
+
+      assertThat(second.get(10, TimeUnit.SECONDS)).isEqualTo(first.get(10, TimeUnit.SECONDS));
+      assertThat(
+              jdbcTemplate.queryForObject(
+                  "SELECT COUNT(*) FROM vision_registration_requests WHERE analysis_id = ?",
+                  Long.class,
+                  analysisId))
+          .isEqualTo(1L);
+    }
+
+    @Test
     @DisplayName("등록 요청이 분석 행을 잠근 동안 삭제는 기다렸다가 요청을 보고 사진을 남긴다")
     void 요청_중인_분석의_삭제는_기다렸다가_사진을_남긴다() throws Exception {
       Long analysisId = noMatchAnalysis();
       String photoKey = photoKeyOf(analysisId);
       CountDownLatch locked = new CountDownLatch(1);
+      CountDownLatch proceed = new CountDownLatch(1);
 
       CompletableFuture<Void> requesting =
           CompletableFuture.runAsync(
@@ -212,11 +253,15 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
                       status -> {
                         registrationService.request(analysisId);
                         locked.countDown();
-                        pause();
+                        awaitLatch(proceed);
                       }));
-      assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
-      recordService.delete(analysisId);
-      requesting.get(5, TimeUnit.SECONDS);
+      awaitLatch(locked);
+      CompletableFuture<Void> deleting =
+          CompletableFuture.runAsync(() -> recordService.delete(analysisId));
+      awaitLockWait();
+      proceed.countDown();
+      requesting.get(10, TimeUnit.SECONDS);
+      deleting.get(10, TimeUnit.SECONDS);
 
       assertThat(registrations.findByAnalysisId(analysisId)).isPresent();
       assertThat(storage.find(photoKey)).isPresent();
@@ -227,6 +272,7 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
     void 삭제_중인_분석에는_요청을_만들지_않는다() throws Exception {
       Long analysisId = noMatchAnalysis();
       CountDownLatch locked = new CountDownLatch(1);
+      CountDownLatch proceed = new CountDownLatch(1);
 
       CompletableFuture<Void> deleting =
           CompletableFuture.runAsync(
@@ -235,18 +281,23 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
                       status -> {
                         analyses.delete(analyses.findByIdForUpdate(analysisId).orElseThrow());
                         locked.countDown();
-                        pause();
+                        awaitLatch(proceed);
                       }));
-      assertThat(locked.await(5, TimeUnit.SECONDS)).isTrue();
+      awaitLatch(locked);
+      CompletableFuture<Void> requesting =
+          CompletableFuture.runAsync(
+              () -> transaction.executeWithoutResult(s -> registrationService.request(analysisId)));
+      awaitLockWait();
+      proceed.countDown();
+      deleting.get(10, TimeUnit.SECONDS);
 
-      assertThatThrownBy(
-              () -> transaction.executeWithoutResult(s -> registrationService.request(analysisId)))
-          .isInstanceOfSatisfying(
-              VisionException.class,
+      assertThatThrownBy(() -> requesting.get(10, TimeUnit.SECONDS))
+          .hasCauseInstanceOf(VisionException.class)
+          .cause()
+          .satisfies(
               e ->
-                  assertThat(e.getExceptionCode())
+                  assertThat(((VisionException) e).getExceptionCode())
                       .isEqualTo(VisionExceptionCode.ANALYSIS_NOT_FOUND));
-      deleting.get(5, TimeUnit.SECONDS);
       assertThat(registrations.findByAnalysisId(analysisId)).isEmpty();
     }
 
@@ -274,10 +325,23 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
       return analyses.findById(analysisId).orElseThrow().getPhotoObjectKey();
     }
 
-    // 다른 쪽이 잠금을 기다리는 동안 트랜잭션을 열어 둔다
-    private static void pause() {
+    // 고정 시간 대신 다른 트랜잭션이 실제로 행 잠금을 기다리기 시작했는지 확인한다
+    private void awaitLockWait() {
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .pollInterval(Duration.ofMillis(20))
+          .until(
+              () ->
+                  jdbcTemplate.queryForObject(
+                          "SELECT COUNT(*) FROM information_schema.innodb_trx"
+                              + " WHERE trx_state = 'LOCK WAIT'",
+                          Long.class)
+                      > 0);
+    }
+
+    private static void awaitLatch(CountDownLatch latch) {
       try {
-        Thread.sleep(500);
+        assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         throw new IllegalStateException(e);

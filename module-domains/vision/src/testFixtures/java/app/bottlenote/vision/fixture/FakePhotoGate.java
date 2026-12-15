@@ -12,15 +12,24 @@ public class FakePhotoGate implements PhotoGate {
 
   private PhotoGateVerdict verdict = new PhotoGateVerdict.Judged(PhotoGateChoice.READY, 0.9, USAGE);
   private int calls;
+  private RuntimeException failure;
 
   @Override
   public PhotoGateVerdict judge(InputImage photo) {
     calls++;
+    if (failure != null) {
+      throw failure;
+    }
     return verdict;
   }
 
   public void judges(PhotoGateChoice choice, double probability) {
     this.verdict = new PhotoGateVerdict.Judged(choice, probability, USAGE);
+  }
+
+  /** 계약을 어긴 구현처럼 예외를 던진다. */
+  public void throwing(RuntimeException failure) {
+    this.failure = failure;
   }
 
   public void fails(String cause) {

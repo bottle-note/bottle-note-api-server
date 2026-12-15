@@ -32,6 +32,9 @@ public abstract class VisionDatabaseTestSupport {
   protected static final MySQLContainer<?> MYSQL =
       new MySQLContainer<>(DockerImageName.parse("mysql:8.0.32"))
           .withDatabaseName("bottlenote")
+          // 잠금 대기를 information_schema에서 확인하려면 PROCESS 권한이 필요하다
+          .withUsername("root")
+          .withPassword("root")
           .withCopyFileToContainer(
               MountableFile.forHostPath(
                   Path.of(System.getProperty("vision.migration.dir"), MIGRATION)),
