@@ -15,6 +15,7 @@ public enum FileExceptionCode implements ExceptionCode {
   EMPTY_UPLOAD_CONTENT(HttpStatus.BAD_REQUEST, "업로드할 파일 내용이 비어 있습니다."),
   UPLOAD_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "파일을 저장소에 업로드하지 못했습니다."),
   INVALID_OBJECT_KEY(HttpStatus.BAD_REQUEST, "서버 업로드 객체 key 형식이 올바르지 않습니다."),
+  OBJECT_KEY_ROOT_PATH_MISMATCH(HttpStatus.BAD_REQUEST, "객체 key의 업무 경로가 요청한 경로와 다릅니다."),
   DELETE_FAILED(HttpStatus.INTERNAL_SERVER_ERROR, "파일을 저장소에서 삭제하지 못했습니다.");
 
   private final HttpStatus httpStatus;

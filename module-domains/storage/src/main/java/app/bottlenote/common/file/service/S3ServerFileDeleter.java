@@ -4,7 +4,7 @@ import static app.bottlenote.common.file.exception.FileExceptionCode.DELETE_FAIL
 
 import app.bottlenote.common.annotation.ThirdPartyService;
 import app.bottlenote.common.file.ServerFileDeleter;
-import app.bottlenote.common.file.ServerUploadPolicy;
+import app.bottlenote.common.file.ServerObjectKey;
 import app.bottlenote.common.file.exception.FileException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -24,18 +24,14 @@ public class S3ServerFileDeleter implements ServerFileDeleter {
   }
 
   @Override
-  public void delete(String key) {
-    String validated = ServerUploadPolicy.validateObjectKey(key);
+  public void delete(ServerObjectKey key) {
     try {
       s3Client.deleteObject(
-          DeleteObjectRequest.builder().bucket(bucketName).key(validated).build());
+          DeleteObjectRequest.builder().bucket(bucketName).key(key.value()).build());
     } catch (SdkException e) {
       log.warn(
-          "[ServerDelete] S3 삭제 실패 bucket={}, key={}, message={}",
-          bucketName,
-          validated,
-          e.getMessage());
-      throw new FileException(DELETE_FAILED);
+          "[ServerDelete] S3 삭제 실패 rootPath={}, failure={}", key.rootPath(), S3FailureType.of(e));
+      throw new FileException(DELETE_FAILED, e);
     }
   }
 }
