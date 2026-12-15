@@ -2,6 +2,7 @@ package app.external.systemone.openai;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import app.external.media.InputImage;
 import app.external.systemone.ExplosiveState;
 import app.external.systemone.StubProviderServer;
 import app.external.systemone.dto.request.SystemOneQuestion;
@@ -17,6 +18,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -169,6 +171,30 @@ class DefaultOpenAiSystemOneClientTest {
       assertThat(sent.path("input").isTextual()).isTrue();
       assertThat(objectMapper.readTree(sent.path("input").asText()).path("text").asText())
           .isEqualTo("지금 바로 확인해 주세요");
+    }
+
+    @Test
+    @DisplayName("이미지 state는 사용자 메시지의 input_image 파트에 base64 data URL로 싣는다")
+    void evaluate_이미지_state를_input_image로_보낼_수_있다() throws IOException {
+      server.respond(200, predicateBody(0.8));
+      byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 0x01};
+
+      SystemOneResult result =
+          client(properties())
+              .evaluate(
+                  SystemOneRequest.of(
+                      InputImage.jpeg(jpeg),
+                      "urgent",
+                      new SystemOneQuestion.Noul("Is there a bottle?")));
+
+      assertThat(result).isInstanceOf(Success.class);
+      JsonNode sent = objectMapper.readTree(server.lastRequestBody());
+      assertThat(sent.path("input").isArray()).isTrue();
+      assertThat(sent.path("input").size()).isEqualTo(1);
+      assertThat(sent.at("/input/0/role").asText()).isEqualTo("user");
+      assertThat(sent.at("/input/0/content/0/type").asText()).isEqualTo("input_image");
+      assertThat(sent.at("/input/0/content/0/image_url").asText())
+          .isEqualTo("data:image/jpeg;base64," + Base64.getEncoder().encodeToString(jpeg));
     }
   }
 

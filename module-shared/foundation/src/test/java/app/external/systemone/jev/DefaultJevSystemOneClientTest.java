@@ -2,6 +2,7 @@ package app.external.systemone.jev;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import app.external.media.InputImage;
 import app.external.systemone.ExplosiveState;
 import app.external.systemone.StubProviderServer;
 import app.external.systemone.dto.request.SystemOneQuestion;
@@ -183,6 +184,21 @@ class DefaultJevSystemOneClientTest {
       assertThat(failure.type()).isEqualTo(SystemOneFailureType.INVALID_REQUEST);
       assertThat(failure.retryable()).isFalse();
       assertThat(failure.message()).doesNotContain(ExplosiveState.SECRET);
+      assertThat(server.requestCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("이미지 state는 Jev v1 계약으로 보낼 수 없으므로 요청을 보내지 않고 INVALID_REQUEST를 반환한다")
+    void evaluate_이미지_state를_거부할_수_있다() {
+      SystemOneRequest request =
+          SystemOneRequest.of(
+              InputImage.jpeg(new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF}),
+              "urgent",
+              new SystemOneQuestion.Noul("q"));
+
+      Failure failure = failure(client(properties()).evaluate(request));
+
+      assertThat(failure.type()).isEqualTo(SystemOneFailureType.INVALID_REQUEST);
       assertThat(server.requestCount()).isZero();
     }
 
