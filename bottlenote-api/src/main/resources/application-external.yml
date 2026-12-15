@@ -20,3 +20,8 @@ systemone:
     api-key: ${JEV_API_KEY:}
   openai:
     api-key: ${OPENAI_API_KEY:}
+
+# Image Reading - OpenAI Responses API로 이미지를 구조화된 JSON으로 판독한다. 키가 없으면 호출 시 NOT_CONFIGURED 실패를 반환한다
+imagereading:
+  openai:
+    api-key: ${OPENAI_API_KEY:}

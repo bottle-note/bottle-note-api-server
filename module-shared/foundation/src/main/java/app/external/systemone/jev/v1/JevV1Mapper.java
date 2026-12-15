@@ -1,5 +1,6 @@
 package app.external.systemone.jev.v1;
 
+import app.external.media.InputImage;
 import app.external.systemone.dto.request.SystemOneQuestion;
 import app.external.systemone.dto.request.SystemOneRequest;
 import app.external.systemone.dto.response.SystemOneAnswer;
@@ -34,7 +35,15 @@ public class JevV1Mapper {
     return model != null && (LATEST_ALIAS.equals(model) || isSupportedVersion(model));
   }
 
+  /**
+   * @throws SystemOneContractException 이미지 state처럼 v1 계약으로 보낼 수 없는 요청일 때
+   */
   public JevV1Request toRequest(SystemOneRequest request, String model) {
+    // Jev v1 계약에서 이미지 입력을 확인하지 않았으므로 바이트를 JSON으로 흘려보내지 않고 거부한다
+    if (request.state() instanceof InputImage) {
+      throw new SystemOneContractException(
+          SystemOneFailureType.INVALID_REQUEST, "Jev는 이미지 state를 지원하지 않습니다");
+    }
     Map<String, JevV1Request.Question> questions = new LinkedHashMap<>();
     request.questions().forEach((key, question) -> questions.put(key, toQuestion(question)));
     return new JevV1Request(request.state(), model, questions);

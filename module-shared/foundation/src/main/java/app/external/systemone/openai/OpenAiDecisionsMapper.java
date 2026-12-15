@@ -1,5 +1,6 @@
 package app.external.systemone.openai;
 
+import app.external.media.InputImage;
 import app.external.systemone.dto.request.SystemOneQuestion;
 import app.external.systemone.dto.request.SystemOneRequest;
 import app.external.systemone.dto.response.SystemOneAnswer;
@@ -42,10 +43,15 @@ public class OpenAiDecisionsMapper {
     return new OpenAiDecisionsRequest(model, toInput(request.state()), questions);
   }
 
-  // Decisions의 input은 문자열 또는 메시지 배열이다. 문자열이 아닌 state는 JSON 텍스트로 넘긴다
+  // Decisions의 input은 문자열 또는 메시지 배열이다. 이미지는 사용자 메시지로, 그 밖의 객체는 JSON 텍스트로 넘긴다
   private Object toInput(Object state) {
     if (state instanceof String text) {
       return text;
+    }
+    if (state instanceof InputImage image) {
+      return List.of(
+          OpenAiDecisionsRequest.UserMessage.of(
+              List.of(OpenAiDecisionsRequest.InputImagePart.of(image.toDataUrl()))));
     }
     try {
       return objectMapper.writeValueAsString(state);

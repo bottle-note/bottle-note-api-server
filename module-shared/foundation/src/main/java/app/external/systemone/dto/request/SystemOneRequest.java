@@ -1,5 +1,6 @@
 package app.external.systemone.dto.request;
 
+import app.external.media.InputImage;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -8,7 +9,8 @@ import java.util.Objects;
 /**
  * System One 평가 요청.
  *
- * @param state 평가 대상 상태. 문자열 또는 JSON으로 직렬화 가능한 객체
+ * @param state 평가 대상 상태. 문자열, JSON으로 직렬화 가능한 객체, 또는 {@link InputImage}. 이미지를 지원하지 않는 공급자는
+ *     INVALID_REQUEST 실패를 반환한다
  * @param questions 질문 키별 질문. 응답은 같은 키로 돌아온다
  */
 public record SystemOneRequest(Object state, Map<String, SystemOneQuestion> questions) {
