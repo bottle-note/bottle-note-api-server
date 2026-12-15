@@ -1,0 +1,109 @@
+package app.bottlenote.vision.domain;
+
+import app.bottlenote.common.domain.BaseTimeEntity;
+import app.bottlenote.vision.constant.PhotoGateChoice;
+import app.bottlenote.vision.constant.VisionFailureReason;
+import app.bottlenote.vision.constant.VisionOutcome;
+import app.bottlenote.vision.constant.VisionStage;
+import io.hypersistence.utils.hibernate.type.json.JsonType;
+import jakarta.persistence.Column;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import java.math.BigDecimal;
+import java.util.List;
+import lombok.AccessLevel;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.hibernate.annotations.Comment;
+import org.hibernate.annotations.Type;
+
+/** 라벨 사진 분석 기록. 관리자가 올린 사진 한 장의 분석 한 번이 한 행이다. */
+@Comment("라벨 사진 분석 기록")
+@Entity(name = "vision_analysis")
+@Table(name = "vision_analyses")
+@Getter
+@Builder
+@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@AllArgsConstructor(access = AccessLevel.PRIVATE)
+public class VisionAnalysis extends BaseTimeEntity {
+
+  @Id
+  @GeneratedValue(strategy = GenerationType.IDENTITY)
+  private Long id;
+
+  @Comment("업로드 원본 바이트의 SHA-256(16진수)")
+  @Column(name = "photo_fingerprint", nullable = false, columnDefinition = "char(64)")
+  private String photoFingerprint;
+
+  @Comment("다시 인코딩한 JPEG의 S3 객체 key")
+  @Column(name = "photo_object_key", nullable = false, length = 512)
+  private String photoObjectKey;
+
+  @Column(name = "photo_bytes", nullable = false)
+  private Integer photoBytes;
+
+  @Column(name = "photo_width", nullable = false)
+  private Integer photoWidth;
+
+  @Column(name = "photo_height", nullable = false)
+  private Integer photoHeight;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "outcome", nullable = false, length = 30)
+  private VisionOutcome outcome;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "failure_stage", length = 30)
+  private VisionStage failureStage;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "failure_reason", length = 50)
+  private VisionFailureReason failureReason;
+
+  @Column(name = "matched_alcohol_id")
+  private Long matchedAlcoholId;
+
+  @Comment("순위대로 나열한 후보 주류 ID 배열")
+  @Type(JsonType.class)
+  @Column(name = "candidate_alcohol_ids", columnDefinition = "json")
+  private List<Long> candidateAlcoholIds;
+
+  @Comment("판독한 라벨 값")
+  @Type(JsonType.class)
+  @Column(name = "label", columnDefinition = "json")
+  private BottleLabel label;
+
+  @Enumerated(EnumType.STRING)
+  @Column(name = "gate_choice", length = 30)
+  private PhotoGateChoice gateChoice;
+
+  @Column(name = "gate_confidence", precision = 5, scale = 4)
+  private BigDecimal gateConfidence;
+
+  @Column(name = "label_cache_hit", nullable = false)
+  private boolean labelCacheHit;
+
+  @Comment("단계별 결과와 소요 시간")
+  @Type(JsonType.class)
+  @Column(name = "stages", nullable = false, columnDefinition = "json")
+  private List<StageRecord> stages;
+
+  @Column(name = "model", length = 100)
+  private String model;
+
+  @Column(name = "input_tokens")
+  private Integer inputTokens;
+
+  @Column(name = "output_tokens")
+  private Integer outputTokens;
+
+  @Column(name = "elapsed_ms", nullable = false)
+  private Integer elapsedMs;
+}

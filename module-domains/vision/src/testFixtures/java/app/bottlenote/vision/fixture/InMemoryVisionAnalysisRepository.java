@@ -1,0 +1,49 @@
+package app.bottlenote.vision.fixture;
+
+import app.bottlenote.vision.domain.VisionAnalysis;
+import app.bottlenote.vision.domain.VisionAnalysisRepository;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.test.util.ReflectionTestUtils;
+
+/** 분석 기록 포트의 인메모리 구현. 저장 실패는 {@link #failOnSave()}로 주입한다. */
+public class InMemoryVisionAnalysisRepository implements VisionAnalysisRepository {
+  private final Map<Long, VisionAnalysis> analyses = new LinkedHashMap<>();
+  private final AtomicLong idGenerator = new AtomicLong(1);
+  private boolean failOnSave;
+
+  @Override
+  public VisionAnalysis save(VisionAnalysis analysis) {
+    if (failOnSave) {
+      throw new DataAccessResourceFailureException("분석 기록 저장 실패를 주입했습니다");
+    }
+    if (analysis.getId() == null) {
+      ReflectionTestUtils.setField(analysis, "id", idGenerator.getAndIncrement());
+    }
+    analyses.put(analysis.getId(), analysis);
+    return analysis;
+  }
+
+  @Override
+  public Optional<VisionAnalysis> findById(Long id) {
+    return Optional.ofNullable(analyses.get(id));
+  }
+
+  @Override
+  public void delete(VisionAnalysis analysis) {
+    analyses.remove(analysis.getId());
+  }
+
+  public void failOnSave() {
+    this.failOnSave = true;
+  }
+
+  public List<VisionAnalysis> findAll() {
+    return new ArrayList<>(analyses.values());
+  }
+}
