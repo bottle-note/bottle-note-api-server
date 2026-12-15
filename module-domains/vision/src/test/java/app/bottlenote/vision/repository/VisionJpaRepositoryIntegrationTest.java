@@ -28,7 +28,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 @DisplayName("[integration] vision 분석 기록 JPA 매핑")
 class VisionJpaRepositoryIntegrationTest extends VisionDatabaseTestSupport {
   private static final String PHOTO_KEY =
-      "vision/analyses/20261215/0b9a2c4e-1d2f-4a6b-8c3d-5e7f9a1b2c3d.jpg";
+      "server/vision/analyses/20261215/0b9a2c4e-1d2f-4a6b-8c3d-5e7f9a1b2c3d.jpg";
   private static final BottleLabel LABEL =
       new BottleLabel(true, true, "GlenAllachie 8yo", "글렌알라키 8년", "AGED 8", "Oloroso", "", "");
 

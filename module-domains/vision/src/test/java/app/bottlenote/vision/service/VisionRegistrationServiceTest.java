@@ -24,7 +24,7 @@ class VisionRegistrationServiceTest {
   private static final BottleLabel LABEL =
       new BottleLabel(true, true, "Unknown Malt 10yo", "", "UNKNOWN MALT", "", "", "");
   private static final String PHOTO_KEY =
-      "vision/analyses/20261215/0b9a2c4e-1d2f-4a6b-8c3d-5e7f9a1b2c3d.jpg";
+      "server/vision/analyses/20261215/0b9a2c4e-1d2f-4a6b-8c3d-5e7f9a1b2c3d.jpg";
 
   private final InMemoryVisionAnalysisRepository analyses = new InMemoryVisionAnalysisRepository();
   private final InMemoryVisionRegistrationRepository requests =

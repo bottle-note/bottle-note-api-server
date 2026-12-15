@@ -17,7 +17,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
-import app.bottlenote.common.file.exception.FileExceptionCode;
 import app.bottlenote.vision.constant.PhotoGateChoice;
 import app.bottlenote.vision.constant.StageOutcome;
 import app.bottlenote.vision.constant.VisionFailureReason;
@@ -93,8 +92,7 @@ class VisionAnalysisServiceTest {
       assertThat(saved.getOutputTokens()).isEqualTo(25);
       assertThat(saved.getStages()).isEqualTo(result.report().stages());
       assertThat(pipeline.storage.find(saved.getPhotoObjectKey()))
-          .hasValueSatisfying(
-              stored -> assertThat(stored.content()).hasSize(saved.getPhotoBytes()));
+          .hasValueSatisfying(stored -> assertThat(stored).hasSize(saved.getPhotoBytes()));
       assertThat(pipeline.admission.heldSlots()).isZero();
     }
 
@@ -295,7 +293,7 @@ class VisionAnalysisServiceTest {
       byte[] sent = pipeline.reader.photos().getFirst().data();
       assertThat(sent).isNotEqualTo(upload);
       assertThat(pipeline.storage.find(savedAnalysis(result).getPhotoObjectKey()))
-          .hasValueSatisfying(stored -> assertThat(stored.content()).isEqualTo(sent));
+          .hasValueSatisfying(stored -> assertThat(stored).isEqualTo(sent));
     }
   }
 
@@ -307,7 +305,7 @@ class VisionAnalysisServiceTest {
     @DisplayName("사진 업로드에 실패하면 기록 없이 기록 단계 실패를 돌려준다")
     void 업로드_실패를_돌려준다() {
       pipeline.reader.reads(GLENALLACHIE);
-      pipeline.storage.failWith(FileExceptionCode.UPLOAD_FAILED);
+      pipeline.storage.failStore();
 
       VisionAnalysisResult result = analyze(jpeg(400, 200));
 
@@ -338,7 +336,7 @@ class VisionAnalysisServiceTest {
     void 보상_삭제가_실패해도_저장_실패를_돌려준다() {
       pipeline.reader.reads(GLENALLACHIE);
       pipeline.analyses.failOnSave();
-      pipeline.storage.failDeleteWith(FileExceptionCode.DELETE_FAILED);
+      pipeline.storage.failDelete();
 
       VisionAnalysisResult result = analyze(jpeg(400, 200));
 
