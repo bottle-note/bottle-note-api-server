@@ -35,6 +35,11 @@ public class InMemoryVisionAnalysisRepository implements VisionAnalysisRepositor
   }
 
   @Override
+  public Optional<VisionAnalysis> findByIdForUpdate(Long id) {
+    return findById(id);
+  }
+
+  @Override
   public void delete(VisionAnalysis analysis) {
     analyses.remove(analysis.getId());
   }

@@ -4,7 +4,6 @@ import static app.bottlenote.vision.fixture.VisionTestPhotos.jpeg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import app.bottlenote.common.file.exception.FileExceptionCode;
 import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
@@ -45,10 +44,10 @@ class VisionAnalysisRecordServiceTest {
   }
 
   @Test
-  @DisplayName("사진 객체를 지우지 못해도 기록 삭제는 끝낸다")
+  @DisplayName("사진 객체를 지우지 못하면 기록은 지워지고 사진 객체는 남는다")
   void 사진_삭제_실패는_기록_삭제를_막지_않는다() {
     VisionAnalysis analysis = analyzeNoMatch();
-    pipeline.storage.failDeleteWith(FileExceptionCode.DELETE_FAILED);
+    pipeline.storage.failDelete();
 
     pipeline.recordService.delete(analysis.getId());
 

@@ -1,10 +1,5 @@
 package app.bottlenote.vision.service;
 
-import app.bottlenote.common.file.ServerFileDeleter;
-import app.bottlenote.common.file.ServerFileUploader;
-import app.bottlenote.common.file.ServerObjectKey;
-import app.bottlenote.common.file.dto.request.ServerUploadRequest;
-import app.bottlenote.common.file.exception.FileException;
 import app.bottlenote.vision.constant.VisionFailureReason;
 import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.AnalysisReport;
@@ -14,79 +9,88 @@ import app.bottlenote.vision.domain.PhotoGateVerdict;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionAnalysisResult;
+import app.bottlenote.vision.domain.VisionPhotoStorage;
 import app.bottlenote.vision.domain.VisionRegistrationRepository;
 import app.bottlenote.vision.exception.VisionException;
 import app.bottlenote.vision.exception.VisionExceptionCode;
-import app.external.media.InputImage;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
-import lombok.RequiredArgsConstructor;
+import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * 분석 기록과 사진 객체의 수명을 함께 관리한다. 서버 업로드는 리소스 로그를 남기지 않으므로 객체 key의 기록과 삭제를 이 서비스가 맡는다.
+ * 분석 기록과 사진 객체의 수명을 함께 관리한다.
  *
- * <p>트랜잭션을 열지 않는다. 사진 객체는 DB 저장이 끝난 뒤에만 남기고, DB 삭제가 끝난 뒤에만 지운다.
+ * <p>사진 객체는 기록 저장에 성공한 뒤에만 남기고, 기록 삭제가 커밋된 뒤에만 지운다. 등록 요청이 같은 사진 key를 쓰면 지우지 않는다.
  */
 @Slf4j
 @Service
-@RequiredArgsConstructor
 public class VisionAnalysisRecordService {
-  static final String PHOTO_ROOT_PATH = "vision/analyses";
-
-  private final ServerFileUploader serverFileUploader;
-  private final ServerFileDeleter serverFileDeleter;
+  private final VisionPhotoStorage visionPhotoStorage;
   private final VisionAnalysisRepository visionAnalysisRepository;
   private final VisionRegistrationRepository visionRegistrationRepository;
+  private final TransactionTemplate deletionTransaction;
+
+  public VisionAnalysisRecordService(
+      VisionPhotoStorage visionPhotoStorage,
+      VisionAnalysisRepository visionAnalysisRepository,
+      VisionRegistrationRepository visionRegistrationRepository,
+      PlatformTransactionManager transactionManager) {
+    this.visionPhotoStorage = visionPhotoStorage;
+    this.visionAnalysisRepository = visionAnalysisRepository;
+    this.visionRegistrationRepository = visionRegistrationRepository;
+    // 호출한 쪽에 트랜잭션이 있어도 기록 삭제를 먼저 커밋해야 사진을 지울 수 있다
+    this.deletionTransaction = new TransactionTemplate(transactionManager);
+    this.deletionTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+  }
 
   /** 사진을 올리고 분석 기록을 저장한 뒤 기록 ID를 붙인 결과를 돌려준다. 저장에 실패하면 올린 사진을 지우고 실패 결과를 돌려준다. */
   VisionAnalysisResult record(NormalizedPhoto photo, VisionAnalysisResult result) {
-    String photoKey;
-    try {
-      photoKey =
-          serverFileUploader
-              .upload(new ServerUploadRequest(photo.jpeg(), InputImage.JPEG, PHOTO_ROOT_PATH))
-              .key()
-              .value();
-    } catch (FileException e) {
-      log.warn("[Vision] 분석 사진을 올리지 못했습니다 code={}", e.getExceptionCode());
+    Optional<String> photoKey = visionPhotoStorage.store(photo);
+    if (photoKey.isEmpty()) {
       return failed(result.report(), VisionFailureReason.PHOTO_STORAGE_FAILED);
     }
     try {
-      return result.withAnalysisId(
-          visionAnalysisRepository.save(toEntity(photo, photoKey, result)).getId());
+      VisionAnalysis saved = visionAnalysisRepository.save(toEntity(photo, photoKey.get(), result));
+      return result.withAnalysisId(saved.getId());
     } catch (DataAccessException e) {
       log.warn("[Vision] 분석 기록을 저장하지 못했습니다 cause={}", e.getClass().getSimpleName());
-      deletePhoto(photoKey);
+      visionPhotoStorage.delete(photoKey.get());
       return failed(result.report(), VisionFailureReason.RECORD_FAILED);
     }
   }
 
-  /** 분석 기록을 지운다. 같은 사진 key를 쓰는 등록 요청이 있으면 사진 객체는 남긴다. 사진은 기록 삭제가 커밋된 뒤에 지운다. */
+  /**
+   * 분석 기록을 지운다. 행을 잠근 트랜잭션에서 기록을 지우고 같은 사진 key를 쓰는 등록 요청이 있는지 확인한 뒤, 커밋이 끝나면 아무도 쓰지 않는 사진만 지운다.
+   *
+   * <p>사진 삭제에 실패하면 기록 삭제는 그대로 두고 남은 객체의 key를 로그로 남긴다.
+   */
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public void delete(Long analysisId) {
-    VisionAnalysis analysis =
-        visionAnalysisRepository
-            .findById(analysisId)
-            .orElseThrow(() -> new VisionException(VisionExceptionCode.ANALYSIS_NOT_FOUND));
-    visionAnalysisRepository.delete(analysis);
-    if (!visionRegistrationRepository.existsByPhotoObjectKey(analysis.getPhotoObjectKey())) {
-      deletePhoto(analysis.getPhotoObjectKey());
-    }
+    deletionTransaction
+        .execute(status -> deleteRecord(analysisId))
+        .ifPresent(visionPhotoStorage::delete);
   }
 
-  // 기록 쪽은 이미 정리됐으므로 사진 삭제 실패로 요청을 실패시키지 않고, 남은 객체를 찾을 수 있게 key를 남긴다
-  private void deletePhoto(String photoKey) {
-    try {
-      serverFileDeleter.delete(ServerObjectKey.restore(PHOTO_ROOT_PATH, photoKey));
-    } catch (FileException e) {
-      log.warn("[Vision] 사진 객체를 지우지 못했습니다 key={}, code={}", photoKey, e.getExceptionCode());
-    }
+  // 등록 요청 생성도 같은 행을 잠그므로 요청 확인과 기록 삭제 사이에 요청이 끼어들지 않는다
+  private Optional<String> deleteRecord(Long analysisId) {
+    VisionAnalysis analysis =
+        visionAnalysisRepository
+            .findByIdForUpdate(analysisId)
+            .orElseThrow(() -> new VisionException(VisionExceptionCode.ANALYSIS_NOT_FOUND));
+    visionAnalysisRepository.delete(analysis);
+    String photoKey = analysis.getPhotoObjectKey();
+    return visionRegistrationRepository.existsByPhotoObjectKey(photoKey)
+        ? Optional.empty()
+        : Optional.of(photoKey);
   }
 
   private static VisionAnalysisResult failed(AnalysisReport report, VisionFailureReason reason) {

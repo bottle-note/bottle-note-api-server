@@ -1,13 +1,14 @@
 package app.bottlenote.vision.service;
 
 import app.bottlenote.alcohols.fixture.FakeAlcoholLabelCandidateFacade;
-import app.bottlenote.common.file.fixture.FakeServerFileUploader;
 import app.bottlenote.vision.config.VisionProperties;
 import app.bottlenote.vision.fixture.FakeAnalysisAdmission;
 import app.bottlenote.vision.fixture.FakeLabelReader;
 import app.bottlenote.vision.fixture.FakePhotoGate;
+import app.bottlenote.vision.fixture.FakeVisionTransactionManager;
 import app.bottlenote.vision.fixture.InMemoryLabelReadingCache;
 import app.bottlenote.vision.fixture.InMemoryVisionAnalysisRepository;
+import app.bottlenote.vision.fixture.InMemoryVisionPhotoStorage;
 import app.bottlenote.vision.fixture.InMemoryVisionRegistrationRepository;
 import app.bottlenote.vision.service.photo.PhotoPreprocessor;
 import java.time.Duration;
@@ -19,11 +20,12 @@ final class VisionPipeline {
   final FakePhotoGate gate = new FakePhotoGate();
   final FakeLabelReader reader = new FakeLabelReader();
   final FakeAlcoholLabelCandidateFacade catalog = new FakeAlcoholLabelCandidateFacade();
-  final FakeServerFileUploader storage = new FakeServerFileUploader();
+  final InMemoryVisionPhotoStorage storage = new InMemoryVisionPhotoStorage();
   final InMemoryVisionAnalysisRepository analyses = new InMemoryVisionAnalysisRepository();
   final InMemoryVisionRegistrationRepository requests = new InMemoryVisionRegistrationRepository();
   final VisionAnalysisRecordService recordService =
-      new VisionAnalysisRecordService(storage, storage, analyses, requests);
+      new VisionAnalysisRecordService(
+          storage, analyses, requests, new FakeVisionTransactionManager());
   final VisionAnalysisService service;
 
   VisionPipeline(Double gateRejectThreshold) {
