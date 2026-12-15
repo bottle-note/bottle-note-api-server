@@ -16,6 +16,7 @@ public class FakeLabelReader implements LabelReader {
   public static final ModelUsage USAGE = new ModelUsage(100, 20);
 
   private final List<InputImage> photos = new ArrayList<>();
+  private String model = MODEL;
   private LabelReading reading =
       new LabelReading.Failed(VisionFailureReason.READER_NOT_CONFIGURED, "판독 결과를 정하지 않았습니다");
 
@@ -27,7 +28,12 @@ public class FakeLabelReader implements LabelReader {
 
   @Override
   public String model() {
-    return MODEL;
+    return model;
+  }
+
+  /** 설정 모델을 바꾼 상황을 흉내 낸다. */
+  public void useModel(String model) {
+    this.model = model;
   }
 
   @Override
@@ -36,7 +42,11 @@ public class FakeLabelReader implements LabelReader {
   }
 
   public void reads(BottleLabel label) {
-    this.reading = new LabelReading.Read(label, MODEL, USAGE);
+    reads(label, USAGE);
+  }
+
+  public void reads(BottleLabel label, ModelUsage usage) {
+    this.reading = new LabelReading.Read(label, MODEL, usage);
   }
 
   public void fails(VisionFailureReason reason) {

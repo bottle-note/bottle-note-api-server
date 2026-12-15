@@ -12,6 +12,8 @@ import app.bottlenote.vision.domain.VisionAnalysisResult;
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
 import app.bottlenote.vision.service.photo.PhotoPreprocessor;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -21,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>한도 확인과 전처리에서 끝난 분석은 사진이 없거나 모델을 호출하지 않았으므로 기록하지 않는다. Redis와 DB의 인프라 오류는 결과로 바꾸지 않고 예외로 전달한다.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class VisionAnalysisService {
@@ -69,7 +72,16 @@ public class VisionAnalysisService {
             visionAnalysisRecordService.record(accepted.photo(), conclude(accepted.photo(), trace));
       };
     } finally {
+      release(granted);
+    }
+  }
+
+  // 반납 실패가 커밋한 결과나 원래 예외를 덮지 않게 한다. 남은 자리는 임대 시간이 지나면 풀린다
+  private void release(Admission.Granted granted) {
+    try {
       analysisAdmission.release(granted);
+    } catch (DataAccessException e) {
+      log.warn("[Vision] 동시 실행 자리를 반납하지 못했습니다 cause={}", e.getClass().getSimpleName());
     }
   }
 

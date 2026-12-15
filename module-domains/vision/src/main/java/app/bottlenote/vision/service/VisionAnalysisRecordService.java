@@ -20,8 +20,11 @@ import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -37,7 +40,7 @@ public class VisionAnalysisRecordService {
   private final VisionPhotoStorage visionPhotoStorage;
   private final VisionAnalysisRepository visionAnalysisRepository;
   private final VisionRegistrationRepository visionRegistrationRepository;
-  private final TransactionTemplate deletionTransaction;
+  private final TransactionTemplate newTransaction;
 
   public VisionAnalysisRecordService(
       VisionPhotoStorage visionPhotoStorage,
@@ -47,25 +50,39 @@ public class VisionAnalysisRecordService {
     this.visionPhotoStorage = visionPhotoStorage;
     this.visionAnalysisRepository = visionAnalysisRepository;
     this.visionRegistrationRepository = visionRegistrationRepository;
-    // 호출한 쪽에 트랜잭션이 있어도 기록 삭제를 먼저 커밋해야 사진을 지울 수 있다
-    this.deletionTransaction = new TransactionTemplate(transactionManager);
-    this.deletionTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    // 호출한 쪽에 트랜잭션이 있어도 기록을 먼저 커밋하거나 롤백해야 사진을 남길지 지울지 정할 수 있다
+    this.newTransaction = new TransactionTemplate(transactionManager);
+    this.newTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
   }
 
-  /** 사진을 올리고 분석 기록을 저장한 뒤 기록 ID를 붙인 결과를 돌려준다. 저장에 실패하면 올린 사진을 지우고 실패 결과를 돌려준다. */
+  /**
+   * 사진을 올리고 분석 기록을 저장한 뒤 기록 ID를 붙인 결과를 돌려준다.
+   *
+   * <p>사진 key 없이 만들 수 있는 값은 업로드 전에 만든다. 저장 트랜잭션을 시작하지 못했거나 롤백한 것이 확실할 때만 올린 사진을 지운다. 커밋 결과를 알 수 없으면
+   * 기록이 남았을 수 있으므로 사진을 남기고 key를 로그로 남긴다.
+   */
   VisionAnalysisResult record(NormalizedPhoto photo, VisionAnalysisResult result) {
+    VisionAnalysis.VisionAnalysisBuilder draft = toDraft(photo, result);
     Optional<String> photoKey = visionPhotoStorage.store(photo);
     if (photoKey.isEmpty()) {
       return failed(result.report(), VisionFailureReason.PHOTO_STORAGE_FAILED);
     }
+    VisionAnalysis analysis = draft.photoObjectKey(photoKey.get()).build();
     try {
-      VisionAnalysis saved = visionAnalysisRepository.save(toEntity(photo, photoKey.get(), result));
-      return result.withAnalysisId(saved.getId());
-    } catch (DataAccessException e) {
-      log.warn("[Vision] 분석 기록을 저장하지 못했습니다 cause={}", e.getClass().getSimpleName());
+      Long id = newTransaction.execute(status -> visionAnalysisRepository.save(analysis).getId());
+      return result.withAnalysisId(id);
+    } catch (CannotCreateTransactionException
+        | UnexpectedRollbackException
+        | DataAccessException e) {
+      log.warn("[Vision] 분석 기록을 저장하지 못해 사진을 지웁니다 cause={}", e.getClass().getSimpleName());
       visionPhotoStorage.delete(photoKey.get());
-      return failed(result.report(), VisionFailureReason.RECORD_FAILED);
+    } catch (TransactionException e) {
+      log.warn(
+          "[Vision] 분석 기록의 커밋 결과를 알 수 없어 사진을 남깁니다 key={}, cause={}",
+          photoKey.get(),
+          e.getClass().getSimpleName());
     }
+    return failed(result.report(), VisionFailureReason.RECORD_FAILED);
   }
 
   /**
@@ -75,7 +92,7 @@ public class VisionAnalysisRecordService {
    */
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public void delete(Long analysisId) {
-    deletionTransaction
+    newTransaction
         .execute(status -> deleteRecord(analysisId))
         .ifPresent(visionPhotoStorage::delete);
   }
@@ -97,17 +114,16 @@ public class VisionAnalysisRecordService {
     return new VisionAnalysisResult.Failed(report, VisionStage.RECORD, reason);
   }
 
-  private static VisionAnalysis toEntity(
-      NormalizedPhoto photo, String photoKey, VisionAnalysisResult result) {
+  private static VisionAnalysis.VisionAnalysisBuilder toDraft(
+      NormalizedPhoto photo, VisionAnalysisResult result) {
     VisionAnalysis.VisionAnalysisBuilder builder = withReport(result.report());
     builder
         .photoFingerprint(photo.fingerprint())
-        .photoObjectKey(photoKey)
         .photoBytes(photo.jpeg().length)
         .photoWidth(photo.width())
         .photoHeight(photo.height())
         .outcome(result.outcome());
-    return withOutcomeDetails(builder, result).build();
+    return withOutcomeDetails(builder, result);
   }
 
   private static VisionAnalysis.VisionAnalysisBuilder withReport(AnalysisReport report) {

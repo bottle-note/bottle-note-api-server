@@ -23,9 +23,9 @@ final class VisionPipeline {
   final InMemoryVisionPhotoStorage storage = new InMemoryVisionPhotoStorage();
   final InMemoryVisionAnalysisRepository analyses = new InMemoryVisionAnalysisRepository();
   final InMemoryVisionRegistrationRepository requests = new InMemoryVisionRegistrationRepository();
+  final FakeVisionTransactionManager transactionManager = new FakeVisionTransactionManager();
   final VisionAnalysisRecordService recordService =
-      new VisionAnalysisRecordService(
-          storage, analyses, requests, new FakeVisionTransactionManager());
+      new VisionAnalysisRecordService(storage, analyses, requests, transactionManager);
   final VisionAnalysisService service;
 
   VisionPipeline(Double gateRejectThreshold) {

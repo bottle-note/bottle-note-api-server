@@ -1,6 +1,7 @@
 package app.bottlenote.vision.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import app.bottlenote.vision.config.VisionProperties;
 import app.bottlenote.vision.constant.VisionFailureReason;
@@ -12,12 +13,17 @@ import app.bottlenote.vision.domain.ModelUsage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.redis.testcontainers.RedisContainer;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -47,8 +53,11 @@ class RedisVisionStoreIntegrationTest {
     redisTemplate.getConnectionFactory().getConnection().serverCommands().flushDb();
   }
 
+  private final List<RedisAnalysisAdmission> admissions = new ArrayList<>();
+
   @AfterEach
   void tearDown() {
+    admissions.forEach(RedisAnalysisAdmission::destroy);
     connectionFactory.destroy();
   }
 
@@ -76,18 +85,56 @@ class RedisVisionStoreIntegrationTest {
     }
 
     @Test
-    @DisplayName("돌려주지 못한 자리는 임대 시간이 지나면 풀린다")
-    void 임대_시간이_지나면_자리가_풀린다() throws InterruptedException {
-      RedisAnalysisAdmission store = admission(1, Duration.ofMillis(200), 100);
-      store.admit(1L);
+    @DisplayName("실행 중인 분석은 임대 시간이 지나도 자리를 연장해 다른 분석을 거절하고 반납하면 자리가 풀린다")
+    void 실행_중인_자리는_연장된다() {
+      RedisAnalysisAdmission store = admission(1, Duration.ofMillis(300), 100);
+      Admission running = store.admit(1L);
 
-      Admission blocked = store.admit(2L);
-      Thread.sleep(300);
-      Admission afterLease = store.admit(2L);
+      await()
+          .during(Duration.ofMillis(1000))
+          .atMost(Duration.ofSeconds(3))
+          .pollInterval(Duration.ofMillis(100))
+          .until(() -> store.admit(2L) instanceof Admission.Rejected);
+      store.release((Admission.Granted) running);
+
+      assertThat(store.admit(2L)).isInstanceOf(Admission.Granted.class);
+    }
+
+    @Test
+    @DisplayName("자리를 잡은 Pod가 연장을 멈춘 채 사라지면 임대 시간이 지나 자리가 풀린다")
+    void 사라진_Pod의_자리는_임대_시간이_지나면_풀린다() {
+      RedisAnalysisAdmission lost = admission(1, Duration.ofMillis(300), 100);
+      RedisAnalysisAdmission other = admission(1, Duration.ofMillis(300), 100);
+      lost.admit(1L);
+      Admission blocked = other.admit(2L);
+
+      lost.destroy();
 
       assertThat(blocked)
           .isEqualTo(new Admission.Rejected(VisionFailureReason.CONCURRENCY_LIMIT_EXCEEDED));
-      assertThat(afterLease).isInstanceOf(Admission.Granted.class);
+      await()
+          .atMost(Duration.ofSeconds(3))
+          .pollInterval(Duration.ofMillis(50))
+          .until(() -> other.admit(2L) instanceof Admission.Granted);
+    }
+
+    @Test
+    @DisplayName("1초보다 짧은 관리자 기간도 밀리초로 만료해 기간 안의 두 번째 요청을 거절한다")
+    void 초_미만의_관리자_기간을_지킨다() {
+      RedisAnalysisAdmission store =
+          admission(10, Duration.ofMinutes(2), 1, Duration.ofMillis(800));
+      release(store, store.admit(1L));
+
+      Admission withinWindow = store.admit(1L);
+
+      assertThat(withinWindow)
+          .isEqualTo(new Admission.Rejected(VisionFailureReason.CALL_LIMIT_EXCEEDED));
+      assertThat(redisTemplate.getExpire("bn:vision:{admission}:admin:1", TimeUnit.MILLISECONDS))
+          .isBetween(1L, 800L);
+      await()
+          .atMost(Duration.ofSeconds(3))
+          .pollInterval(Duration.ofMillis(50))
+          .until(() -> store.admit(1L) instanceof Admission.Granted);
     }
 
     @Test
@@ -149,6 +196,22 @@ class RedisVisionStoreIntegrationTest {
           .isBetween(Duration.ofDays(7).toSeconds() - 5, Duration.ofDays(7).toSeconds());
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "null",
+          "{\"model\":\"m\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1}}",
+          "{\"label\":{\"englishName\":\"A\",\"koreanName\":\"\",\"visibleText\":\"\"},\"model\":\"m\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1}}"
+        })
+    @DisplayName("JSON null이나 필수 값이 빠진 판독은 없는 것으로 본다")
+    void 불완전한_캐시는_미스다(String value) {
+      redisTemplate
+          .opsForValue()
+          .set("bn:vision:label:" + "f".repeat(64) + ":model-a:prompt-1", value);
+
+      assertThat(cache(Duration.ofDays(1)).find(key)).isEmpty();
+    }
+
     @Test
     @DisplayName("읽을 수 없는 값은 없는 것으로 본다")
     void 깨진_값은_캐시가_없는_것으로_본다() {
@@ -161,11 +224,19 @@ class RedisVisionStoreIntegrationTest {
   }
 
   private RedisAnalysisAdmission admission(int maxConcurrent, Duration lease, int perAdmin) {
-    return new RedisAnalysisAdmission(
-        redisTemplate,
-        properties(
-            new VisionProperties.Limits(maxConcurrent, lease, perAdmin, Duration.ofDays(1)),
-            Duration.ofDays(1)));
+    return admission(maxConcurrent, lease, perAdmin, Duration.ofDays(1));
+  }
+
+  private RedisAnalysisAdmission admission(
+      int maxConcurrent, Duration lease, int perAdmin, Duration adminWindow) {
+    RedisAnalysisAdmission admission =
+        new RedisAnalysisAdmission(
+            redisTemplate,
+            properties(
+                new VisionProperties.Limits(maxConcurrent, lease, perAdmin, adminWindow),
+                Duration.ofDays(1)));
+    admissions.add(admission);
+    return admission;
   }
 
   private RedisLabelReadingCache cache(Duration ttl) {

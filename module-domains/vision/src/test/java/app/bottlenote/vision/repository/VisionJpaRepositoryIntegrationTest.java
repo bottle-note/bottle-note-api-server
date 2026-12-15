@@ -105,6 +105,7 @@ class VisionJpaRepositoryIntegrationTest extends VisionDatabaseTestSupport {
               assertThat(request.getLabel()).isEqualTo(LABEL);
               assertThat(request.getPhotoObjectKey()).isEqualTo(PHOTO_KEY);
             });
+    assertThat(requests.findByAnalysisIdForUpdate(analysis.getId())).isPresent();
     assertThat(requests.existsByPhotoObjectKey(PHOTO_KEY)).isTrue();
     assertThat(requests.existsByPhotoObjectKey("vision/other.jpg")).isFalse();
   }
