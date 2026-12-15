@@ -17,6 +17,8 @@ public record VisionProperties(
     @DefaultValue LabelCache labelCache,
     @DefaultValue PhotoGate photoGate) {
 
+  static final Duration MIN_ANALYSIS_LEASE = Duration.ofSeconds(1);
+
   /**
    * @param maxConcurrentAnalyses 모든 Pod를 합쳐 동시에 실행하는 분석 건수
    * @param analysisLease 분석 하나가 동시 실행 자리를 잡아 두는 최대 시간. Pod가 끝나지 못하고 사라져도 이 시간이 지나면 자리가 풀린다
@@ -32,8 +34,9 @@ public record VisionProperties(
     public Limits {
       requirePositive(maxConcurrentAnalyses, "max-concurrent-analyses");
       requirePositive(analysesPerAdmin, "analyses-per-admin");
-      requirePositive(analysisLease, "analysis-lease");
-      requirePositive(adminWindow, "admin-window");
+      // 임대 시간의 1/3마다 연장하므로 너무 짧으면 만료 전에 연장하지 못한다
+      requireAtLeast(analysisLease, MIN_ANALYSIS_LEASE, "analysis-lease");
+      requireAtLeast(adminWindow, Duration.ofMillis(1), "admin-window");
     }
   }
 
@@ -43,7 +46,7 @@ public record VisionProperties(
   public record LabelCache(@DefaultValue("7d") Duration ttl) {
 
     public LabelCache {
-      requirePositive(ttl, "label-cache.ttl");
+      requireAtLeast(ttl, Duration.ofMillis(1), "label-cache.ttl");
     }
   }
 
@@ -66,10 +69,10 @@ public record VisionProperties(
     }
   }
 
-  private static void requirePositive(Duration value, String name) {
-    // Redis 만료를 밀리초로 걸므로 1ms보다 짧으면 0이 된다
-    if (value == null || value.toMillis() < 1) {
-      throw new IllegalArgumentException(name + "는 1ms 이상이어야 합니다");
+  // Redis 만료를 밀리초로 걸므로 밀리초로 바꾼 값으로 비교한다
+  private static void requireAtLeast(Duration value, Duration minimum, String name) {
+    if (value == null || value.toMillis() < minimum.toMillis()) {
+      throw new IllegalArgumentException(name + "는 " + minimum.toMillis() + "ms 이상이어야 합니다");
     }
   }
 }

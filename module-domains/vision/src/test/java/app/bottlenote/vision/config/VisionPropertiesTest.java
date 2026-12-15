@@ -70,6 +70,16 @@ class VisionPropertiesTest {
         .isEqualTo(Duration.ofMillis(1));
   }
 
+  @Test
+  @DisplayName("임대 시간은 연장 주기를 지킬 수 있도록 1초보다 짧으면 기동하지 않고 1초는 받는다")
+  void 임대_시간의_하한은_1초다() {
+    assertThatThrownBy(() -> bind(Map.of("bottlenote.vision.limits.analysis-lease", "999ms")))
+        .isInstanceOf(BindException.class);
+    assertThat(
+            bind(Map.of("bottlenote.vision.limits.analysis-lease", "1s")).limits().analysisLease())
+        .isEqualTo(Duration.ofSeconds(1));
+  }
+
   private static VisionProperties bind(Map<String, String> values) {
     return new Binder(new MapConfigurationPropertySource(values))
         .bindOrCreate("bottlenote.vision", VisionProperties.class);
