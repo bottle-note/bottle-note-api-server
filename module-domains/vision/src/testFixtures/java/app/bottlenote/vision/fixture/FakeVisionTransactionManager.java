@@ -9,7 +9,7 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 /** 인메모리 테스트의 콜백만 실행한다. 시작 실패와 커밋 결과 불명을 주입할 수 있고 실제 잠금과 커밋은 통합 테스트에서 검증한다. */
 public class FakeVisionTransactionManager extends AbstractPlatformTransactionManager {
   private boolean failBegin;
-  private boolean failCommit;
+  private RuntimeException commitFailure;
 
   @Override
   protected Object doGetTransaction() {
@@ -25,8 +25,8 @@ public class FakeVisionTransactionManager extends AbstractPlatformTransactionMan
 
   @Override
   protected void doCommit(DefaultTransactionStatus status) {
-    if (failCommit) {
-      throw new TransactionSystemException("커밋 결과를 알 수 없는 실패를 주입했습니다");
+    if (commitFailure != null) {
+      throw commitFailure;
     }
   }
 
@@ -38,6 +38,11 @@ public class FakeVisionTransactionManager extends AbstractPlatformTransactionMan
   }
 
   public void failCommit() {
-    this.failCommit = true;
+    failCommitWith(new TransactionSystemException("커밋 결과를 알 수 없는 실패를 주입했습니다"));
+  }
+
+  /** 커밋 단계에서 지정한 예외를 던진다. JPA 커밋 예외가 DataAccessException으로 바뀌는 경우를 흉내 낼 때 쓴다. */
+  public void failCommitWith(RuntimeException failure) {
+    this.commitFailure = failure;
   }
 }

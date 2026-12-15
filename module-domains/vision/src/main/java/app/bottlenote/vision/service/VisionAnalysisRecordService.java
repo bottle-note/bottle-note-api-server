@@ -24,6 +24,7 @@ import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.TransactionException;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.UnexpectedRollbackException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,8 +59,9 @@ public class VisionAnalysisRecordService {
   /**
    * 사진을 올리고 분석 기록을 저장한 뒤 기록 ID를 붙인 결과를 돌려준다.
    *
-   * <p>사진 key 없이 만들 수 있는 값은 업로드 전에 만든다. 저장 트랜잭션을 시작하지 못했거나 롤백한 것이 확실할 때만 올린 사진을 지운다. 커밋 결과를 알 수 없으면
-   * 기록이 남았을 수 있으므로 사진을 남기고 key를 로그로 남긴다.
+   * <p>사진 key 없이 만들 수 있는 값은 업로드 전에 만든다. 올린 사진은 기록이 없는 것이 확실할 때만 지운다. 저장 트랜잭션을 시작하지 못했거나, 저장 콜백 안에서
+   * 실패해 롤백을 마쳤거나, 롤백이 확정된 경우다. 콜백을 마친 뒤 커밋 단계에서 나온 예외는 종류와 관계없이 기록이 남았을 수 있으므로 사진을 남기고 key를 로그로
+   * 남긴다.
    */
   VisionAnalysisResult record(NormalizedPhoto photo, VisionAnalysisResult result) {
     VisionAnalysis.VisionAnalysisBuilder draft = toDraft(photo, result);
@@ -68,21 +70,34 @@ public class VisionAnalysisRecordService {
       return failed(result.report(), VisionFailureReason.PHOTO_STORAGE_FAILED);
     }
     VisionAnalysis analysis = draft.photoObjectKey(photoKey.get()).build();
+    Optional<Long> savedId;
     try {
-      Long id = newTransaction.execute(status -> visionAnalysisRepository.save(analysis).getId());
-      return result.withAnalysisId(id);
-    } catch (CannotCreateTransactionException
-        | UnexpectedRollbackException
-        | DataAccessException e) {
-      log.warn("[Vision] 분석 기록을 저장하지 못해 사진을 지웁니다 cause={}", e.getClass().getSimpleName());
-      visionPhotoStorage.delete(photoKey.get());
-    } catch (TransactionException e) {
+      savedId = newTransaction.execute(status -> saveOrRollback(analysis, status));
+    } catch (CannotCreateTransactionException | UnexpectedRollbackException e) {
+      savedId = Optional.empty();
+    } catch (TransactionException | DataAccessException e) {
       log.warn(
           "[Vision] 분석 기록의 커밋 결과를 알 수 없어 사진을 남깁니다 key={}, cause={}",
           photoKey.get(),
           e.getClass().getSimpleName());
+      return failed(result.report(), VisionFailureReason.RECORD_FAILED);
     }
+    if (savedId.isPresent()) {
+      return result.withAnalysisId(savedId.get());
+    }
+    visionPhotoStorage.delete(photoKey.get());
     return failed(result.report(), VisionFailureReason.RECORD_FAILED);
+  }
+
+  // 콜백 안의 저장 실패는 롤백을 표시하고 값으로 돌려줘 커밋 단계의 예외와 구분한다
+  private Optional<Long> saveOrRollback(VisionAnalysis analysis, TransactionStatus status) {
+    try {
+      return Optional.of(visionAnalysisRepository.save(analysis).getId());
+    } catch (DataAccessException e) {
+      log.warn("[Vision] 분석 기록을 저장하지 못해 사진을 지웁니다 cause={}", e.getClass().getSimpleName());
+      status.setRollbackOnly();
+      return Optional.empty();
+    }
   }
 
   /**

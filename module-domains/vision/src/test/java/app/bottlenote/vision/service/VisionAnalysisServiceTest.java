@@ -39,6 +39,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 @Tag("unit")
 @DisplayName("[unit] [service] 라벨 사진 분석 파이프라인")
@@ -388,6 +389,22 @@ class VisionAnalysisServiceTest {
     void 커밋_결과_불명은_사진을_남긴다() {
       pipeline.reader.reads(GLENALLACHIE);
       pipeline.transactionManager.failCommit();
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result)
+          .isInstanceOfSatisfying(
+              VisionAnalysisResult.Failed.class,
+              failed -> assertThat(failed.reason()).isEqualTo(VisionFailureReason.RECORD_FAILED));
+      assertThat(pipeline.storage.count()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("커밋 단계에서 DataAccessException이 나도 저장 콜백은 마쳤으므로 사진을 지우지 않는다")
+    void 커밋_단계의_DataAccessException은_사진을_남긴다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.transactionManager.failCommitWith(
+          new DataAccessResourceFailureException("커밋 응답 유실을 주입했습니다"));
 
       VisionAnalysisResult result = analyze(jpeg(400, 200));
 
