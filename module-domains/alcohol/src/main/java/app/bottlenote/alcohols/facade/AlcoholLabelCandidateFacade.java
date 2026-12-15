@@ -1,7 +1,7 @@
 package app.bottlenote.alcohols.facade;
 
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
-import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateQuery;
+import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
 import java.util.List;
 
 /**
@@ -12,5 +12,5 @@ import java.util.List;
 public interface AlcoholLabelCandidateFacade {
 
   /** 삭제되지 않은 위스키 중 검색어와 숙성 연수 조건에 맞는 후보를 조회한다. */
-  List<AlcoholLabelCandidateItem> findLabelCandidates(AlcoholLabelCandidateQuery query);
+  List<AlcoholLabelCandidateItem> findLabelCandidates(AlcoholLabelSearchInfo query);
 }

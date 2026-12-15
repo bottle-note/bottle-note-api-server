@@ -2,7 +2,7 @@ package app.bottlenote.alcohols.fixture;
 
 import app.bottlenote.alcohols.facade.AlcoholLabelCandidateFacade;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
-import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateQuery;
+import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -19,13 +19,13 @@ public class FakeAlcoholLabelCandidateFacade implements AlcoholLabelCandidateFac
   private static final Pattern AGE_NUMBER = Pattern.compile("^(0?[1-9]|[1-9][0-9])$");
 
   private final Map<Long, AlcoholLabelCandidateItem> alcohols = new LinkedHashMap<>();
-  private final List<AlcoholLabelCandidateQuery> queries = new ArrayList<>();
+  private final List<AlcoholLabelSearchInfo> queries = new ArrayList<>();
 
   public void add(AlcoholLabelCandidateItem item) {
     alcohols.put(item.alcoholId(), item);
   }
 
-  public List<AlcoholLabelCandidateQuery> queries() {
+  public List<AlcoholLabelSearchInfo> queries() {
     return List.copyOf(queries);
   }
 
@@ -35,7 +35,7 @@ public class FakeAlcoholLabelCandidateFacade implements AlcoholLabelCandidateFac
   }
 
   @Override
-  public List<AlcoholLabelCandidateItem> findLabelCandidates(AlcoholLabelCandidateQuery query) {
+  public List<AlcoholLabelCandidateItem> findLabelCandidates(AlcoholLabelSearchInfo query) {
     queries.add(query);
     return alcohols.values().stream()
         .filter(item -> matchesName(item, query.terms()))
