@@ -15,8 +15,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.client.RestClient;
 
 /**
- * OpenAI Responses API 기반 이미지 판독 클라이언트. 전송과 실패 분류는 {@link HttpProviderTransport}를 System One 클라이언트와
- * 함께 쓰고, 계약 변환은 {@link OpenAiResponsesMapper}에 맡긴다.
+ * OpenAI Responses API 기반 이미지 판독 클라이언트. 전송과 실패 분류는 {@link HttpProviderTransport}를 결정 모델 클라이언트와 함께
+ * 쓰고, 계약 변환은 {@link OpenAiResponsesMapper}에 맡긴다.
  *
  * <p>오류 응답 원문은 인증 키 일부나 요청의 data URL을 되돌려줄 수 있어 로그와 실패 결과에 남기지 않는다.
  */
