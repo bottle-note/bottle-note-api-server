@@ -11,9 +11,11 @@ import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionAnalysisResult;
+import app.bottlenote.vision.domain.VisionRegistration;
 import app.bottlenote.vision.domain.VisionRegistrationRepository;
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
 import app.bottlenote.vision.fixture.InMemoryVisionPhotoStorage;
+import app.bottlenote.vision.repository.JpaVisionRegistrationRepository;
 import app.bottlenote.vision.service.VisionAnalysisRecordService;
 import app.bottlenote.vision.service.VisionAnalysisService;
 import app.bottlenote.vision.service.VisionRegistrationService;
@@ -21,9 +23,15 @@ import app.external.decision.DecisionClient;
 import app.external.decision.fixture.FakeDecisionClient;
 import app.external.imagereading.fixture.FakeImageReadingClient;
 import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -35,6 +43,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
@@ -61,6 +70,7 @@ class VisionAnalysisIntegrationTest extends IntegrationTestSupport {
   @Autowired private VisionAnalysisRecordService recordService;
   @Autowired private VisionAnalysisRepository analyses;
   @Autowired private VisionRegistrationRepository registrations;
+  @Autowired private GatedVisionRegistrationRepository gatedRegistrations;
   @Autowired private FakeImageReadingClient imageReadingClient;
   @Autowired private InMemoryVisionPhotoStorage photoStorage;
   @Autowired private AlcoholTestFactory alcoholTestFactory;
@@ -90,6 +100,63 @@ class VisionAnalysisIntegrationTest extends IntegrationTestSupport {
     InMemoryVisionPhotoStorage inMemoryVisionPhotoStorage() {
       return new InMemoryVisionPhotoStorage();
     }
+
+    @Bean
+    @Primary
+    GatedVisionRegistrationRepository gatedVisionRegistrationRepository(
+        JpaVisionRegistrationRepository delegate) {
+      return new GatedVisionRegistrationRepository(delegate);
+    }
+  }
+
+  /** 실제 JPA 저장소에 위임하고, 문을 열어 두면 등록 행 잠금 조회 직후 두 트랜잭션이 만날 때까지 기다리게 한다. */
+  static class GatedVisionRegistrationRepository implements VisionRegistrationRepository {
+    private final VisionRegistrationRepository delegate;
+    private volatile CyclicBarrier afterLockedLookup;
+
+    GatedVisionRegistrationRepository(JpaVisionRegistrationRepository delegate) {
+      this.delegate = delegate;
+    }
+
+    void meetAfterLockedLookup(int parties) {
+      afterLockedLookup = new CyclicBarrier(parties);
+    }
+
+    void open() {
+      afterLockedLookup = null;
+    }
+
+    @Override
+    public VisionRegistration save(VisionRegistration registration) {
+      return delegate.save(registration);
+    }
+
+    @Override
+    public Optional<VisionRegistration> findByAnalysisId(Long analysisId) {
+      return delegate.findByAnalysisId(analysisId);
+    }
+
+    @Override
+    public Optional<VisionRegistration> findByAnalysisIdForUpdate(Long analysisId) {
+      Optional<VisionRegistration> found = delegate.findByAnalysisIdForUpdate(analysisId);
+      CyclicBarrier barrier = afterLockedLookup;
+      if (barrier != null) {
+        try {
+          barrier.await(10, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          throw new IllegalStateException(e);
+        } catch (BrokenBarrierException | TimeoutException e) {
+          throw new IllegalStateException("두 등록 요청이 잠금 조회 뒤에 만나지 못했습니다", e);
+        }
+      }
+      return found;
+    }
+
+    @Override
+    public boolean existsByPhotoObjectKey(String photoObjectKey) {
+      return delegate.existsByPhotoObjectKey(photoObjectKey);
+    }
   }
 
   @BeforeEach
@@ -97,6 +164,7 @@ class VisionAnalysisIntegrationTest extends IntegrationTestSupport {
     // 같은 테스트 사진의 판독 캐시와 한도 카운터가 다른 테스트로 넘어가지 않게 지운다
     redisTemplate.delete(redisTemplate.keys("bn:vision:*"));
     imageReadingClient.clear();
+    gatedRegistrations.open();
     transaction = new TransactionTemplate(transactionManager);
   }
 
@@ -205,6 +273,73 @@ class VisionAnalysisIntegrationTest extends IntegrationTestSupport {
                 Long.class,
                 analysisId))
         .isEqualTo(1L);
+  }
+
+  @Test
+  @DisplayName("서로 다른 두 분석의 첫 등록 요청이 잠금 조회 뒤 맞물려도 교착 없이 둘 다 성공하고 분석마다 한 행씩 남는다")
+  void 서로_다른_분석의_첫_등록이_교착하지_않는다() throws Exception {
+    imageReadingClient.willSucceed(UNKNOWN_LABEL);
+    Long first = analyze().report().analysisId();
+    Long second = analyze().report().analysisId();
+    gatedRegistrations.meetAfterLockedLookup(2);
+
+    CompletableFuture<Long> firstRequest =
+        CompletableFuture.supplyAsync(() -> registrationService.request(first).id());
+    CompletableFuture<Long> secondRequest =
+        CompletableFuture.supplyAsync(() -> registrationService.request(second).id());
+
+    assertThat(firstRequest.get(20, TimeUnit.SECONDS))
+        .isNotEqualTo(secondRequest.get(20, TimeUnit.SECONDS));
+    assertThat(registrationCount(first)).isEqualTo(1L);
+    assertThat(registrationCount(second)).isEqualTo(1L);
+  }
+
+  @Test
+  @DisplayName("READ_COMMITTED에서는 분석이 지워진 뒤의 재요청이 앞서 읽은 스냅샷이 아니라 최신 등록 요청을 돌려준다")
+  void 삭제_뒤_재요청은_최신_등록을_읽는다() {
+    imageReadingClient.willSucceed(UNKNOWN_LABEL);
+    Long analysisId = analyze().report().analysisId();
+    TransactionTemplate readCommitted = new TransactionTemplate(transactionManager);
+    readCommitted.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+
+    Long reRequested =
+        readCommitted.execute(
+            status -> {
+              assertThat(registrations.findByAnalysisId(analysisId)).isEmpty();
+              Long created = runInOtherThread(() -> registrationService.request(analysisId).id());
+              runInOtherThread(
+                  () -> {
+                    recordService.delete(analysisId);
+                    return null;
+                  });
+              Long found = registrationService.request(analysisId).id();
+              assertThat(found).isEqualTo(created);
+              return found;
+            });
+
+    assertThat(registrationCount(analysisId)).isEqualTo(1L);
+    assertThat(registrations.findByAnalysisId(analysisId))
+        .hasValueSatisfying(
+            registration -> assertThat(registration.getId()).isEqualTo(reRequested));
+  }
+
+  private long registrationCount(Long analysisId) {
+    return jdbcTemplate.queryForObject(
+        "SELECT COUNT(*) FROM vision_registration_requests WHERE analysis_id = ?",
+        Long.class,
+        analysisId);
+  }
+
+  // 상위 트랜잭션과 다른 연결에서 별도로 커밋하도록 다른 스레드에서 실행한다
+  private static <T> T runInOtherThread(Supplier<T> work) {
+    try {
+      return CompletableFuture.supplyAsync(work).get(20, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(e);
+    } catch (ExecutionException | TimeoutException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private VisionAnalysisResult analyze() {
