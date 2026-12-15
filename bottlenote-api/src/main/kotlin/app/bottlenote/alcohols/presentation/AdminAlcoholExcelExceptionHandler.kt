@@ -28,7 +28,8 @@ import org.springframework.web.multipart.support.MissingServletRequestPartExcept
 		AdminApi.REVIEW_PACKAGE,
 		AdminApi.STATISTICS_PACKAGE,
 		AdminApi.HELP_PACKAGE,
-		AdminApi.USER_PACKAGE
+		AdminApi.USER_PACKAGE,
+		AdminApi.VISION_PACKAGE
 	]
 )
 @Order(Ordered.HIGHEST_PRECEDENCE)

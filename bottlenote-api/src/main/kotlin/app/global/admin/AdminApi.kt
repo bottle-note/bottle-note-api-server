@@ -31,6 +31,7 @@ object AdminApi {
 	const val STATISTICS_PACKAGE = "app.bottlenote.statistics.presentation"
 	const val HELP_PACKAGE = "app.bottlenote.support.help.presentation"
 	const val USER_PACKAGE = "app.bottlenote.user.presentation"
+	const val VISION_PACKAGE = "app.bottlenote.vision.presentation"
 
 	val CONTROLLER_PACKAGES: List<String> = listOf(
 		ACCESS_CONTROL_PACKAGE,
@@ -44,7 +45,8 @@ object AdminApi {
 		REVIEW_PACKAGE,
 		STATISTICS_PACKAGE,
 		HELP_PACKAGE,
-		USER_PACKAGE
+		USER_PACKAGE,
+		VISION_PACKAGE
 	)
 
 	// admin 앱에서도 /v1을 붙이지 않고 자체 매핑(/v2/...)을 쓰던 컨트롤러

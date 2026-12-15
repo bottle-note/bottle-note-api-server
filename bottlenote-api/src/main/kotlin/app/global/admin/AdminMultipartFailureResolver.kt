@@ -1,6 +1,9 @@
 package app.global.admin
 
 import app.bottlenote.alcohols.presentation.AdminAlcoholExcelExceptionHandler
+import app.bottlenote.global.data.response.GlobalResponse
+import app.bottlenote.vision.exception.VisionException
+import app.bottlenote.vision.exception.VisionExceptionCode
 import jakarta.servlet.http.HttpServletRequest
 import jakarta.servlet.http.HttpServletResponse
 import org.springframework.core.Ordered
@@ -8,6 +11,7 @@ import org.springframework.http.MediaType
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter
 import org.springframework.http.server.ServletServerHttpResponse
 import org.springframework.stereotype.Component
+import org.springframework.web.HttpMediaTypeNotSupportedException
 import org.springframework.web.multipart.MaxUploadSizeExceededException
 import org.springframework.web.multipart.MultipartException
 import org.springframework.web.multipart.support.MissingServletRequestPartException
@@ -34,9 +38,13 @@ class AdminMultipartFailureResolver(
 		if (handler != null || !AdminApi.isAdminApiRequest(request)) {
 			return null
 		}
+		// 사진 분석 업로드는 엑셀 오류가 아니라 vision 오류 코드로 응답한다. 4MB 전처리 한도와 같은 PHOTO_TOO_LARGE를 쓴다.
+		val visionUpload = isVisionAnalysisUpload(request)
 		val entity = when (ex) {
-			is MaxUploadSizeExceededException -> excelExceptionHandler.handleSizeLimit()
-			is MultipartException, is MissingServletRequestPartException -> excelExceptionHandler.handleInvalidFile()
+			is MaxUploadSizeExceededException -> if (visionUpload) visionError(VisionExceptionCode.PHOTO_TOO_LARGE) else excelExceptionHandler.handleSizeLimit()
+			// multipart가 아닌 본문은 handler를 찾기 전에 Content-Type 불일치로 거절된다. 사진 분석에서는 형식 오류로 응답한다.
+			is HttpMediaTypeNotSupportedException -> if (visionUpload) visionError(VisionExceptionCode.PHOTO_REQUIRED) else return null
+			is MultipartException, is MissingServletRequestPartException -> if (visionUpload) visionError(VisionExceptionCode.PHOTO_REQUIRED) else excelExceptionHandler.handleInvalidFile()
 			else -> return null
 		}
 		val output = ServletServerHttpResponse(response)
@@ -45,6 +53,15 @@ class AdminMultipartFailureResolver(
 		return ModelAndView()
 	}
 
+	private fun visionError(code: VisionExceptionCode) = GlobalResponse.error(VisionException(code))
+
+	private fun isVisionAnalysisUpload(request: HttpServletRequest): Boolean = request.method == "POST" &&
+		AdminApi.pathWithinMount(AdminApi.pathWithinApplication(request.requestURI, request.contextPath)) == VISION_ANALYSIS_PATH
+
 	// DefaultErrorAttributes(HIGHEST_PRECEDENCE)는 예외를 기록만 하고 넘기므로 그 바로 뒤, @ExceptionHandler 처리보다 앞에 둔다.
 	override fun getOrder(): Int = Ordered.HIGHEST_PRECEDENCE + 1
+
+	companion object {
+		private const val VISION_ANALYSIS_PATH = "/v1/vision/analyses"
+	}
 }
