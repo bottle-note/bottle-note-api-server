@@ -18,9 +18,11 @@ import java.util.Objects;
  */
 public class FakeImageReadingClient implements ImageReadingClient {
   public static final String DEFAULT_MODEL = "fake-image-reader";
+  public static final String DEFAULT_MODEL_IDENTIFIER = "fake:" + DEFAULT_MODEL;
 
   private final Deque<ImageReadingResult> results = new ArrayDeque<>();
   private final List<ImageReadingRequest> requests = new ArrayList<>();
+  private String modelIdentifier = DEFAULT_MODEL_IDENTIFIER;
   private ImageReadingResult last =
       ImageReadingResult.Failure.of(ImageReadingFailureType.NOT_CONFIGURED, "결과를 설정하지 않았습니다");
 
@@ -31,6 +33,17 @@ public class FakeImageReadingClient implements ImageReadingClient {
       last = results.poll();
     }
     return last;
+  }
+
+  @Override
+  public String modelIdentifier() {
+    return modelIdentifier;
+  }
+
+  /** 설정 모델을 바꾼 상황을 흉내 낸다. */
+  public FakeImageReadingClient useModelIdentifier(String modelIdentifier) {
+    this.modelIdentifier = Objects.requireNonNull(modelIdentifier, "modelIdentifier는 필수입니다");
+    return this;
   }
 
   /** 다음 호출에 돌려줄 결과를 넣는다. */
@@ -65,6 +78,7 @@ public class FakeImageReadingClient implements ImageReadingClient {
   public void clear() {
     results.clear();
     requests.clear();
+    modelIdentifier = DEFAULT_MODEL_IDENTIFIER;
     last = ImageReadingResult.Failure.of(ImageReadingFailureType.NOT_CONFIGURED, "결과를 설정하지 않았습니다");
   }
 }

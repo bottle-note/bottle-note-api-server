@@ -122,6 +122,18 @@ class DefaultOpenAiImageReadingClientTest {
     }
   }
 
+  @Test
+  @DisplayName("설정 모델 식별자는 호출 없이 공급자와 설정 모델로 정해지고 모델을 바꾸면 달라진다")
+  void modelIdentifier_설정_모델을_식별자로_돌려준다() {
+    OpenAiImageReadingProperties properties = properties();
+    String before = client(properties).modelIdentifier();
+    properties.setModel("gpt-other");
+
+    assertThat(before).isEqualTo("openai:" + properties().getModel());
+    assertThat(client(properties).modelIdentifier()).isEqualTo("openai:gpt-other");
+    assertThat(server.requestCount()).isZero();
+  }
+
   @Nested
   @DisplayName("실패 응답")
   class FailureCase {

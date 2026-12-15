@@ -54,6 +54,11 @@ public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
   }
 
   @Override
+  public String modelIdentifier() {
+    return "openai:" + properties.getModel();
+  }
+
+  @Override
   public ImageReadingResult read(ImageReadingRequest request) {
     if (!properties.hasApiKey()) {
       return Failure.of(ImageReadingFailureType.NOT_CONFIGURED, "OpenAI API Key가 설정되지 않았습니다");

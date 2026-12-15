@@ -46,6 +46,17 @@ class FakeImageReadingClientTest {
   }
 
   @Test
+  @DisplayName("설정 모델 식별자의 기본값을 돌려주고 바꾼 값은 clear로 되돌린다")
+  void 설정_모델_식별자를_바꿀_수_있다() {
+    FakeImageReadingClient fake = new FakeImageReadingClient().useModelIdentifier("fake:other");
+    String changed = fake.modelIdentifier();
+    fake.clear();
+
+    assertThat(changed).isEqualTo("fake:other");
+    assertThat(fake.modelIdentifier()).isEqualTo(FakeImageReadingClient.DEFAULT_MODEL_IDENTIFIER);
+  }
+
+  @Test
   @DisplayName("결과를 넣지 않으면 NOT_CONFIGURED 실패를 돌려준다")
   void 결과가_없으면_미설정_실패를_돌려준다() {
     ImageReadingResult result = new FakeImageReadingClient().read(REQUEST);
