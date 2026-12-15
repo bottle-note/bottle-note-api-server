@@ -24,16 +24,28 @@ class LabelMatchingStage {
     if (search.queryTerms().isEmpty()) {
       return new VisionAnalysisResult.NoMatch(trace.report(), label);
     }
+    ProductMatch match = lookupAndRank(search, search.ageYears(), trace);
+    // 연수 조건으로 순위에 남은 후보가 없으면 파일럿처럼 연수 조건 없이 한 번 더 조회한다
+    if (search.ageYears() != null && match.products().isEmpty()) {
+      match = lookupAndRank(search, null, trace);
+    }
+    return toResult(label, match, trace);
+  }
+
+  private ProductMatch lookupAndRank(LabelSearch search, Integer ageYears, AnalysisTrace trace) {
     List<CandidateAlcohol> candidates =
         trace.run(
             VisionStage.CANDIDATE_LOOKUP,
-            () -> candidateLookup.find(search),
+            () -> candidateLookup.find(search.queryTerms(), ageYears),
             found -> StageOutcome.COMPLETED);
-    ProductMatch match =
-        trace.run(
-            VisionStage.SCORING,
-            () -> ProductMatcher.rank(search, candidates),
-            ranked -> StageOutcome.COMPLETED);
+    return trace.run(
+        VisionStage.SCORING,
+        () -> ProductMatcher.rank(search, candidates),
+        ranked -> StageOutcome.COMPLETED);
+  }
+
+  private static VisionAnalysisResult toResult(
+      BottleLabel label, ProductMatch match, AnalysisTrace trace) {
     if (match.automatic()) {
       return new VisionAnalysisResult.Matched(trace.report(), label, match.products().getFirst());
     }
