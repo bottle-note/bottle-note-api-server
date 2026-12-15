@@ -95,7 +95,8 @@ public class JevV1Mapper {
       }
       return response;
     } catch (JacksonException e) {
-      throw invalid("응답 JSON을 해석할 수 없습니다: " + e.getOriginalMessage());
+      // 해석 오류 메시지에 응답 일부가 섞이므로 원문을 담지 않는다
+      throw invalid("응답 JSON을 해석할 수 없습니다");
     }
   }
 

@@ -2,6 +2,7 @@ package app.external.systemone.jev;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import app.external.LogCapture;
 import app.external.media.InputImage;
 import app.external.systemone.ExplosiveState;
 import app.external.systemone.StubProviderServer;
@@ -12,6 +13,7 @@ import app.external.systemone.dto.response.SystemOneFailureType;
 import app.external.systemone.dto.response.SystemOneResult;
 import app.external.systemone.dto.response.SystemOneResult.Failure;
 import app.external.systemone.dto.response.SystemOneResult.Success;
+import app.external.systemone.http.AbstractHttpSystemOneClient;
 import app.external.systemone.http.SystemOneHttpTransport;
 import app.external.systemone.jev.config.JevProperties;
 import app.external.systemone.jev.v1.JevV1Mapper;
@@ -137,7 +139,7 @@ class DefaultJevSystemOneClientTest {
       "529, PROVIDER_UNAVAILABLE",
       "404, INVALID_RESPONSE"
     })
-    @DisplayName("비정상 HTTP 상태를 실패 유형으로 변환하고 오류 메시지를 담는다")
+    @DisplayName("비정상 HTTP 상태를 실패 유형으로 변환하고 오류 본문 대신 상태만 담는다")
     void evaluate_비정상_상태를_실패로_변환할_수_있다(int status, SystemOneFailureType expected) {
       server.respond(status, "{\"error\":{\"message\":\"provider said no\"}}");
 
@@ -145,7 +147,47 @@ class DefaultJevSystemOneClientTest {
 
       assertThat(failure.type()).isEqualTo(expected);
       assertThat(failure.httpStatus()).isEqualTo(status);
-      assertThat(failure.message()).isEqualTo("provider said no");
+      assertThat(failure.message()).isEqualTo("HTTP " + status).doesNotContain("provider said no");
+    }
+
+    @ParameterizedTest(name = "HTTP {0}")
+    @CsvSource({"400, INVALID_REQUEST", "401, UNAUTHORIZED"})
+    @DisplayName("오류 본문에 키 일부와 data URL이 있어도 로그와 실패 결과에는 상태와 오류 코드만 남긴다")
+    void evaluate_오류_본문을_로그와_실패에_남기지_않는다(int status, SystemOneFailureType expected) {
+      String keyFragment = "sk-proj-AbCdEf1234567890SECRET";
+      String dataUrl = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ";
+      server.respond(
+          status,
+          """
+          {"error":{"message":"Incorrect API key provided: %s. Invalid image_url %s",
+           "code":"invalid_api_key"},"detail":"%s"}
+          """
+              .formatted(keyFragment, dataUrl, dataUrl));
+
+      Failure failure;
+      String logs;
+      try (LogCapture capture = new LogCapture(AbstractHttpSystemOneClient.class)) {
+        failure = failure(client(properties()).evaluate(noulRequest()));
+        logs = capture.joined();
+      }
+
+      assertThat(failure.type()).isEqualTo(expected);
+      assertThat(failure.message()).isEqualTo("HTTP " + status + " (invalid_api_key)");
+      assertThat(failure.toString()).doesNotContain(keyFragment, dataUrl, "base64");
+      assertThat(logs)
+          .contains("type=" + expected, "status=" + status)
+          .doesNotContain(keyFragment, dataUrl, "base64", "Incorrect API key");
+    }
+
+    @Test
+    @DisplayName("200 응답의 본문을 해석하지 못해도 실패 메시지에 본문 일부를 담지 않는다")
+    void evaluate_해석_실패_메시지에_본문을_담지_않는다() {
+      server.respond(200, "sk-proj-AbCdEf1234567890SECRET");
+
+      Failure failure = failure(client(properties()).evaluate(noulRequest()));
+
+      assertThat(failure.type()).isEqualTo(SystemOneFailureType.INVALID_RESPONSE);
+      assertThat(failure.message()).doesNotContain("sk-proj");
     }
 
     @Test
