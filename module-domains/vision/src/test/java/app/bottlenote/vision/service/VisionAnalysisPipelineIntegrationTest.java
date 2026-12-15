@@ -1,0 +1,170 @@
+package app.bottlenote.vision.service;
+
+import static app.bottlenote.vision.fixture.VisionTestPhotos.heic;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
+import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
+import app.bottlenote.alcohols.fixture.FakeAlcoholLabelCandidateFacade;
+import app.bottlenote.common.file.fixture.FakeServerFileUploader;
+import app.bottlenote.vision.config.VisionProperties;
+import app.bottlenote.vision.constant.VisionFailureReason;
+import app.bottlenote.vision.constant.VisionOutcome;
+import app.bottlenote.vision.domain.BottleLabel;
+import app.bottlenote.vision.domain.VisionAnalysis;
+import app.bottlenote.vision.domain.VisionAnalysisRepository;
+import app.bottlenote.vision.domain.VisionAnalysisResult;
+import app.bottlenote.vision.domain.VisionRegistrationRepository;
+import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
+import app.bottlenote.vision.fixture.FakeLabelReader;
+import app.bottlenote.vision.fixture.FakePhotoGate;
+import app.bottlenote.vision.repository.RedisAnalysisAdmission;
+import app.bottlenote.vision.repository.RedisLabelReadingCache;
+import app.bottlenote.vision.service.photo.PhotoPreprocessor;
+import app.bottlenote.vision.support.VisionDatabaseTestSupport;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.redis.testcontainers.RedisContainer;
+import jakarta.persistence.EntityManager;
+import java.time.Duration;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.testcontainers.utility.DockerImageName;
+
+/** 운영 단계 구현을 실제 Redis와 MySQL에 연결하고, 외부 모델·카탈로그·저장소만 Fake로 바꿔 분석 전체를 실행한다. */
+@Tag("integration")
+@DisplayName("[integration] 라벨 사진 분석 파이프라인")
+class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
+  private static final long ADMIN_ID = 7L;
+  private static final BottleLabel LABEL =
+      new BottleLabel(true, true, "GlenAllachie 8yo", "글렌알라키 8년", "AGED 8 YEARS", "", "", "");
+
+  static final RedisContainer REDIS = new RedisContainer(DockerImageName.parse("redis:7.0.12"));
+
+  static {
+    REDIS.start();
+  }
+
+  @Autowired VisionAnalysisRepository analyses;
+  @Autowired VisionRegistrationRepository requests;
+  @Autowired EntityManager entityManager;
+
+  private final FakePhotoGate gate = new FakePhotoGate();
+  private final FakeLabelReader reader = new FakeLabelReader();
+  private final FakeAlcoholLabelCandidateFacade catalog = new FakeAlcoholLabelCandidateFacade();
+  private final FakeServerFileUploader storage = new FakeServerFileUploader();
+  private LettuceConnectionFactory connectionFactory;
+  private StringRedisTemplate redisTemplate;
+  private VisionAnalysisRecordService recordService;
+  private VisionAnalysisService service;
+
+  @BeforeEach
+  void setUp() {
+    connectionFactory =
+        new LettuceConnectionFactory(
+            new RedisStandaloneConfiguration(REDIS.getHost(), REDIS.getFirstMappedPort()));
+    connectionFactory.afterPropertiesSet();
+    redisTemplate = new StringRedisTemplate(connectionFactory);
+    redisTemplate.afterPropertiesSet();
+    redisTemplate.getConnectionFactory().getConnection().serverCommands().flushDb();
+
+    VisionProperties properties =
+        new VisionProperties(
+            new VisionProperties.Limits(2, Duration.ofMinutes(2), 3, Duration.ofDays(1)),
+            new VisionProperties.LabelCache(Duration.ofDays(7)),
+            new VisionProperties.PhotoGate(null));
+    recordService = new VisionAnalysisRecordService(storage, storage, analyses, requests);
+    service =
+        new VisionAnalysisService(
+            new RedisAnalysisAdmission(redisTemplate, properties),
+            new PhotoPreprocessor(),
+            new LabelReadingStage(
+                new RedisLabelReadingCache(redisTemplate, new ObjectMapper(), properties),
+                gate,
+                reader,
+                properties),
+            new LabelMatchingStage(new CandidateLookup(catalog)),
+            recordService);
+  }
+
+  @AfterEach
+  void tearDown() {
+    connectionFactory.destroy();
+  }
+
+  @Test
+  @DisplayName("HEIC 사진을 분석해 확정하고 기록을 남기며, 같은 사진은 Redis 판독 캐시로 다시 분석한다")
+  void HEIC_사진을_분석하고_같은_사진은_캐시로_다시_분석한다() {
+    reader.reads(LABEL);
+    catalog.respond(
+        new AlcoholLabelSearchInfo(List.of("glenallachie", "글렌알라키"), 8),
+        List.of(new AlcoholLabelCandidateItem(279L, "글렌알라키 8년", "GlenAllachie 8yo", "8", null)));
+
+    VisionAnalysisResult first = analyze(heic());
+    VisionAnalysisResult second = analyze(heic());
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(first).isInstanceOf(VisionAnalysisResult.Matched.class);
+    assertThat(second).isInstanceOf(VisionAnalysisResult.Matched.class);
+    assertThat(reader.callCount()).isEqualTo(1);
+    VisionAnalysis firstRecord = analyses.findById(first.report().analysisId()).orElseThrow();
+    VisionAnalysis secondRecord = analyses.findById(second.report().analysisId()).orElseThrow();
+    assertThat(firstRecord.getOutcome()).isEqualTo(VisionOutcome.MATCHED);
+    assertThat(firstRecord.getPhotoWidth()).isEqualTo(1800);
+    assertThat(firstRecord.getPhotoHeight()).isEqualTo(900);
+    assertThat(firstRecord.isLabelCacheHit()).isFalse();
+    assertThat(secondRecord.isLabelCacheHit()).isTrue();
+    assertThat(secondRecord.getPhotoFingerprint()).isEqualTo(firstRecord.getPhotoFingerprint());
+    assertThat(redisTemplate.opsForZSet().size("bn:vision:{admission}:slots")).isZero();
+  }
+
+  @Test
+  @DisplayName("관리자별 한도를 넘으면 모델을 호출하지 않고 거절한다")
+  void 관리자별_한도를_넘으면_거절한다() {
+    reader.reads(LABEL);
+    for (int i = 0; i < 3; i++) {
+      analyze(heic());
+    }
+
+    VisionAnalysisResult rejected = analyze(heic());
+
+    assertThat(rejected)
+        .isInstanceOfSatisfying(
+            VisionAnalysisResult.Failed.class,
+            failed ->
+                assertThat(failed.reason()).isEqualTo(VisionFailureReason.CALL_LIMIT_EXCEEDED));
+    assertThat(rejected.report().analysisId()).isNull();
+  }
+
+  @Test
+  @DisplayName("불일치 분석에 등록을 요청한 뒤 분석 기록을 지워도 요청과 사진은 남는다")
+  void 등록_요청한_분석을_지워도_요청과_사진이_남는다() {
+    reader.reads(LABEL);
+    VisionAnalysisResult result = analyze(heic());
+    Long analysisId = result.report().analysisId();
+    String photoKey = analyses.findById(analysisId).orElseThrow().getPhotoObjectKey();
+
+    new VisionRegistrationService(analyses, requests).request(analysisId);
+    recordService.delete(analysisId);
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(result).isInstanceOf(VisionAnalysisResult.NoMatch.class);
+    assertThat(analyses.findById(analysisId)).isEmpty();
+    assertThat(requests.findByAnalysisId(analysisId))
+        .hasValueSatisfying(request -> assertThat(request.getLabel()).isEqualTo(LABEL));
+    assertThat(storage.find(photoKey)).isPresent();
+  }
+
+  private VisionAnalysisResult analyze(byte[] photo) {
+    return service.analyze(new VisionAnalysisRequest(ADMIN_ID, photo));
+  }
+}

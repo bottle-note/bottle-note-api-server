@@ -1,0 +1,59 @@
+package app.bottlenote.vision.service;
+
+import app.bottlenote.vision.constant.StageOutcome;
+import app.bottlenote.vision.constant.VisionStage;
+import app.bottlenote.vision.domain.AnalysisReport;
+import app.bottlenote.vision.domain.LabelReading;
+import app.bottlenote.vision.domain.ModelUsage;
+import app.bottlenote.vision.domain.PhotoGateVerdict;
+import app.bottlenote.vision.domain.StageRecord;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.function.Supplier;
+
+/** 분석 한 번의 단계 결과와 소요 시간을 모은다. 요청마다 새로 만들며 다른 분석과 공유하지 않는다. */
+final class AnalysisTrace {
+  private final long startedAt = System.nanoTime();
+  private final List<StageRecord> stages = new ArrayList<>();
+  private String photoFingerprint;
+  private PhotoGateVerdict gate;
+  private boolean labelCacheHit;
+  private String model;
+  private ModelUsage usage = ModelUsage.none();
+
+  /** 단계를 실행하고 결과에서 정한 단계 결과와 소요 시간을 기록한다. */
+  <T> T run(VisionStage stage, Supplier<T> work, Function<T, StageOutcome> outcome) {
+    long started = System.nanoTime();
+    T result = work.get();
+    stages.add(new StageRecord(stage, outcome.apply(result), elapsedSince(started)));
+    return result;
+  }
+
+  void photo(String fingerprint) {
+    this.photoFingerprint = fingerprint;
+  }
+
+  void gate(PhotoGateVerdict verdict) {
+    this.gate = verdict;
+    this.usage = usage.plus(verdict.usage());
+  }
+
+  void labelRead(LabelReading.Read reading, boolean fromCache) {
+    this.labelCacheHit = fromCache;
+    this.model = reading.model();
+    if (!fromCache) {
+      this.usage = usage.plus(reading.usage());
+    }
+  }
+
+  AnalysisReport report() {
+    return new AnalysisReport(
+        null, photoFingerprint, gate, labelCacheHit, model, usage, stages, elapsedSince(startedAt));
+  }
+
+  private static long elapsedSince(long started) {
+    return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);
+  }
+}
