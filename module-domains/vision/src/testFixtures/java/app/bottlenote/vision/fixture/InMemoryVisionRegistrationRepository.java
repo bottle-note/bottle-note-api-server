@@ -1,5 +1,6 @@
 package app.bottlenote.vision.fixture;
 
+import app.bottlenote.vision.domain.VisionPage;
 import app.bottlenote.vision.domain.VisionRegistration;
 import app.bottlenote.vision.domain.VisionRegistrationRepository;
 import java.util.ArrayList;
@@ -22,6 +23,20 @@ public class InMemoryVisionRegistrationRepository implements VisionRegistrationR
     ReflectionTestUtils.setField(request, "id", idGenerator.getAndIncrement());
     requests.add(request);
     return request;
+  }
+
+  @Override
+  public Optional<VisionRegistration> findById(Long id) {
+    return requests.stream().filter(r -> r.getId().equals(id)).findFirst();
+  }
+
+  @Override
+  public VisionPage<VisionRegistration> findPage(int page, int size) {
+    List<VisionRegistration> newestFirst = new ArrayList<>(requests);
+    newestFirst.sort((a, b) -> Long.compare(b.getId(), a.getId()));
+    int from = (int) Math.min((long) page * size, newestFirst.size());
+    int to = Math.min(from + size, newestFirst.size());
+    return new VisionPage<>(newestFirst.subList(from, to), page, size, newestFirst.size());
   }
 
   @Override

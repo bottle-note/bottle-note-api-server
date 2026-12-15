@@ -12,4 +12,7 @@ public interface VisionAnalysisRepository {
   Optional<VisionAnalysis> findByIdForUpdate(Long id);
 
   void delete(VisionAnalysis analysis);
+
+  /** 최근 기록부터 페이지 단위로 조회한다. page는 0부터 시작한다. */
+  VisionPage<VisionAnalysis> findPage(int page, int size);
 }

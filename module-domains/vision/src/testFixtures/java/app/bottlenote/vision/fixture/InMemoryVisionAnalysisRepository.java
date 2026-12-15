@@ -2,6 +2,7 @@ package app.bottlenote.vision.fixture;
 
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
+import app.bottlenote.vision.domain.VisionPage;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -42,6 +43,15 @@ public class InMemoryVisionAnalysisRepository implements VisionAnalysisRepositor
   @Override
   public void delete(VisionAnalysis analysis) {
     analyses.remove(analysis.getId());
+  }
+
+  @Override
+  public VisionPage<VisionAnalysis> findPage(int page, int size) {
+    List<VisionAnalysis> newestFirst = new ArrayList<>(analyses.values());
+    newestFirst.sort((a, b) -> Long.compare(b.getId(), a.getId()));
+    int from = (int) Math.min((long) page * size, newestFirst.size());
+    int to = Math.min(from + size, newestFirst.size());
+    return new VisionPage<>(newestFirst.subList(from, to), page, size, newestFirst.size());
   }
 
   public void failOnSave() {
