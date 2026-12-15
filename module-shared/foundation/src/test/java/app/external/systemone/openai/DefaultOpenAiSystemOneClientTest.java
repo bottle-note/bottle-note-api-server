@@ -45,7 +45,7 @@ class DefaultOpenAiSystemOneClientTest {
 
   @BeforeEach
   void setUp() throws IOException {
-    server = new StubProviderServer(DefaultOpenAiSystemOneClient.DECISIONS_PATH);
+    server = new StubProviderServer("/v1/decisions");
   }
 
   @AfterEach

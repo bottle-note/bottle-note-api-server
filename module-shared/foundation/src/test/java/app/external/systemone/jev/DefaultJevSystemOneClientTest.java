@@ -45,7 +45,7 @@ class DefaultJevSystemOneClientTest {
 
   @BeforeEach
   void setUp() throws IOException {
-    server = new StubProviderServer(DefaultJevSystemOneClient.SYSTEM_ONE_PATH);
+    server = new StubProviderServer("/v1/systemone");
   }
 
   @AfterEach

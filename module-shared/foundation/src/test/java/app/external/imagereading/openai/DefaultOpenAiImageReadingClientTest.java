@@ -50,7 +50,7 @@ class DefaultOpenAiImageReadingClientTest {
 
   @BeforeEach
   void setUp() throws IOException {
-    server = new StubProviderServer(DefaultOpenAiImageReadingClient.RESPONSES_PATH);
+    server = new StubProviderServer("/v1/responses");
   }
 
   @AfterEach
