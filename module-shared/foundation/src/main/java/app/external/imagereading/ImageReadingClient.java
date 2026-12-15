@@ -11,4 +11,10 @@ import app.external.imagereading.dto.response.ImageReadingResult;
 public interface ImageReadingClient {
 
   ImageReadingResult read(ImageReadingRequest request);
+
+  /**
+   * 호출하기 전에 알 수 있는 공급자와 설정 모델의 식별자. 같은 입력의 판독 결과를 재사용할 때 키로 쓴다. 공급자가 실제로 응답한 모델은 {@link
+   * ImageReadingResult.Success#model()}에 담긴다.
+   */
+  String modelIdentifier();
 }
