@@ -1,5 +1,6 @@
 package app.external.imagereading.dto.response;
 
+import app.external.http.HttpFailureKind;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
 
@@ -19,4 +20,17 @@ public enum ImageReadingFailureType {
 
   private final String description;
   private final boolean retryable;
+
+  /** 공통 전송 실패 분류를 이미지 판독 실패 유형으로 옮긴다. */
+  public static ImageReadingFailureType from(HttpFailureKind kind) {
+    return switch (kind) {
+      case INVALID_REQUEST -> INVALID_REQUEST;
+      case UNAUTHORIZED -> UNAUTHORIZED;
+      case RATE_LIMITED -> RATE_LIMITED;
+      case PROVIDER_UNAVAILABLE -> PROVIDER_UNAVAILABLE;
+      case INVALID_RESPONSE -> INVALID_RESPONSE;
+      case TIMEOUT -> TIMEOUT;
+      case TRANSPORT_ERROR -> TRANSPORT_ERROR;
+    };
+  }
 }

@@ -1,5 +1,6 @@
 package app.external.imagereading.openai.config;
 
+import app.external.http.HttpProviderProperties;
 import java.time.Duration;
 import lombok.Getter;
 import lombok.Setter;
@@ -9,12 +10,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 @Getter
 @Setter
 @ConfigurationProperties(prefix = "imagereading.openai")
-public class OpenAiImageReadingProperties {
-  private String baseUrl = "https://api.openai.com";
-  private String apiKey;
+public class OpenAiImageReadingProperties extends HttpProviderProperties {
   private String model = "gpt-6-luna";
-  private Duration connectTimeout = Duration.ofSeconds(3);
-  private Duration readTimeout = Duration.ofSeconds(30);
   private Integer maxOutputTokens = 700;
 
   /**
@@ -23,7 +20,7 @@ public class OpenAiImageReadingProperties {
    */
   private String reasoningEffort = "low";
 
-  public boolean hasApiKey() {
-    return apiKey != null && !apiKey.isBlank();
+  public OpenAiImageReadingProperties() {
+    super("https://api.openai.com", Duration.ofSeconds(3), Duration.ofSeconds(30));
   }
 }

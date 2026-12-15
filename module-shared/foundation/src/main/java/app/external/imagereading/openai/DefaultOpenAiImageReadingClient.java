@@ -1,5 +1,7 @@
 package app.external.imagereading.openai;
 
+import app.external.http.HttpExchange;
+import app.external.http.HttpProviderTransport;
 import app.external.http.ProviderErrorSummary;
 import app.external.imagereading.ImageReadingClient;
 import app.external.imagereading.dto.request.ImageReadingRequest;
@@ -9,37 +11,31 @@ import app.external.imagereading.dto.response.ImageReadingResult.Failure;
 import app.external.imagereading.openai.config.OpenAiImageReadingProperties;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.net.SocketTimeoutException;
-import java.net.http.HttpClient;
-import java.net.http.HttpTimeoutException;
-import java.nio.charset.StandardCharsets;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 /**
- * OpenAI Responses API 기반 이미지 판독 클라이언트. 계약 변환은 {@link OpenAiResponsesMapper}에 맡기고 전송 오류와 HTTP 상태를
- * 실패 유형으로 분류한다. 분류 기준은 System One 클라이언트와 같다.
+ * OpenAI Responses API 기반 이미지 판독 클라이언트. 전송과 실패 분류는 {@link HttpProviderTransport}를 System One 클라이언트와
+ * 함께 쓰고, 계약 변환은 {@link OpenAiResponsesMapper}에 맡긴다.
+ *
+ * <p>오류 응답 원문은 인증 키 일부나 요청의 data URL을 되돌려줄 수 있어 로그와 실패 결과에 남기지 않는다.
  */
 @Slf4j
 public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
   public static final String RESPONSES_PATH = "/v1/responses";
   static final String REQUEST_ID_HEADER = "x-request-id";
 
-  private final RestClient restClient;
+  private final HttpProviderTransport transport;
   private final OpenAiResponsesMapper mapper;
   private final OpenAiImageReadingProperties properties;
   private final ObjectMapper objectMapper;
 
   public DefaultOpenAiImageReadingClient(
-      RestClient restClient,
+      HttpProviderTransport transport,
       OpenAiResponsesMapper mapper,
       OpenAiImageReadingProperties properties,
       ObjectMapper objectMapper) {
-    this.restClient = restClient;
+    this.transport = transport;
     this.mapper = mapper;
     this.properties = properties;
     this.objectMapper = objectMapper;
@@ -50,23 +46,11 @@ public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
       RestClient.Builder builder,
       OpenAiImageReadingProperties properties,
       ObjectMapper objectMapper) {
-    HttpClient httpClient =
-        HttpClient.newBuilder().connectTimeout(properties.getConnectTimeout()).build();
-    JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-    requestFactory.setReadTimeout(properties.getReadTimeout());
-    RestClient restClient =
-        builder
-            .baseUrl(properties.getBaseUrl())
-            .requestFactory(requestFactory)
-            .defaultHeaders(
-                headers -> {
-                  if (properties.hasApiKey()) {
-                    headers.setBearerAuth(properties.getApiKey());
-                  }
-                })
-            .build();
     return new DefaultOpenAiImageReadingClient(
-        restClient, new OpenAiResponsesMapper(objectMapper), properties, objectMapper);
+        HttpProviderTransport.create(builder, properties, RESPONSES_PATH),
+        new OpenAiResponsesMapper(objectMapper),
+        properties,
+        objectMapper);
   }
 
   @Override
@@ -107,64 +91,27 @@ public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
           Failure.of(ImageReadingFailureType.INVALID_REQUEST, "요청 본문을 JSON으로 직렬화할 수 없습니다"));
     }
 
-    RawResponse response;
-    try {
-      response =
-          restClient
-              .post()
-              .uri(RESPONSES_PATH)
-              .contentType(MediaType.APPLICATION_JSON)
-              .accept(MediaType.APPLICATION_JSON)
-              .body(body)
-              .exchange(
-                  (req, res) ->
-                      new RawResponse(
-                          res.getStatusCode().value(),
-                          res.getHeaders().getFirst(REQUEST_ID_HEADER),
-                          new String(res.getBody().readAllBytes(), StandardCharsets.UTF_8)));
-    } catch (ResourceAccessException e) {
+    HttpExchange exchange = transport.post(body);
+    if (exchange instanceof HttpExchange.NotReceived notReceived) {
       return Called.of(
-          Failure.of(
-              isTimeout(e)
-                  ? ImageReadingFailureType.TIMEOUT
-                  : ImageReadingFailureType.TRANSPORT_ERROR,
-              e.getMessage()));
-    } catch (RestClientException e) {
-      return Called.of(Failure.of(ImageReadingFailureType.TRANSPORT_ERROR, e.getMessage()));
+          Failure.of(ImageReadingFailureType.from(notReceived.kind()), notReceived.message()));
     }
-
-    if (response.status() < 200 || response.status() >= 300) {
-      return new Called(httpFailure(response), response.requestId());
+    HttpExchange.Received response = (HttpExchange.Received) exchange;
+    String requestId = response.header(REQUEST_ID_HEADER);
+    if (!response.isSuccessful()) {
+      return new Called(httpFailure(response), requestId);
     }
-    return new Called(mapper.toResult(response.body(), response.status()), response.requestId());
+    return new Called(mapper.toResult(response.body(), response.status()), requestId);
   }
 
-  private boolean isTimeout(Throwable e) {
-    for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-      if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private Failure httpFailure(RawResponse response) {
+  private Failure httpFailure(HttpExchange.Received response) {
     int status = response.status();
-    ImageReadingFailureType type =
-        switch (status) {
-          case 400, 422 -> ImageReadingFailureType.INVALID_REQUEST;
-          case 401, 403 -> ImageReadingFailureType.UNAUTHORIZED;
-          case 429 -> ImageReadingFailureType.RATE_LIMITED;
-          default ->
-              status >= 500
-                  ? ImageReadingFailureType.PROVIDER_UNAVAILABLE
-                  : ImageReadingFailureType.INVALID_RESPONSE;
-        };
     return new Failure(
-        type, status, null, ProviderErrorSummary.of(status, response.body(), objectMapper));
+        ImageReadingFailureType.from(response.failureKind()),
+        status,
+        null,
+        ProviderErrorSummary.of(status, response.body(), objectMapper));
   }
-
-  private record RawResponse(int status, String requestId, String body) {}
 
   private record Called(ImageReadingResult result, String requestId) {
     static Called of(ImageReadingResult result) {

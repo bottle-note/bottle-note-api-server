@@ -1,11 +1,11 @@
 package app.external.systemone.jev;
 
+import app.external.http.HttpProviderTransport;
 import app.external.systemone.dto.request.SystemOneRequest;
 import app.external.systemone.dto.response.SystemOneFailureType;
 import app.external.systemone.dto.response.SystemOneResult;
 import app.external.systemone.dto.response.SystemOneResult.Failure;
 import app.external.systemone.http.AbstractHttpSystemOneClient;
-import app.external.systemone.http.SystemOneHttpTransport;
 import app.external.systemone.jev.config.JevProperties;
 import app.external.systemone.jev.v1.JevV1Mapper;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -19,7 +19,7 @@ public class DefaultJevSystemOneClient extends AbstractHttpSystemOneClient {
   private final JevV1Mapper mapper;
 
   public DefaultJevSystemOneClient(
-      SystemOneHttpTransport transport,
+      HttpProviderTransport transport,
       JevV1Mapper mapper,
       JevProperties properties,
       ObjectMapper objectMapper) {

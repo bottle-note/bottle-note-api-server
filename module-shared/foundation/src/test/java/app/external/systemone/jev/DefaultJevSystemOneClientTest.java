@@ -3,6 +3,7 @@ package app.external.systemone.jev;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import app.external.LogCapture;
+import app.external.http.HttpProviderTransport;
 import app.external.media.InputImage;
 import app.external.systemone.ExplosiveState;
 import app.external.systemone.StubProviderServer;
@@ -14,7 +15,6 @@ import app.external.systemone.dto.response.SystemOneResult;
 import app.external.systemone.dto.response.SystemOneResult.Failure;
 import app.external.systemone.dto.response.SystemOneResult.Success;
 import app.external.systemone.http.AbstractHttpSystemOneClient;
-import app.external.systemone.http.SystemOneHttpTransport;
 import app.external.systemone.jev.config.JevProperties;
 import app.external.systemone.jev.v1.JevV1Mapper;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -314,7 +314,7 @@ class DefaultJevSystemOneClientTest {
 
   private DefaultJevSystemOneClient client(JevProperties properties) {
     return new DefaultJevSystemOneClient(
-        SystemOneHttpTransport.create(
+        HttpProviderTransport.create(
             RestClient.builder(), properties, DefaultJevSystemOneClient.SYSTEM_ONE_PATH),
         new JevV1Mapper(objectMapper),
         properties,

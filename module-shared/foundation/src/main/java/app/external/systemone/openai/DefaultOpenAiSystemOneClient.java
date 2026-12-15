@@ -1,9 +1,9 @@
 package app.external.systemone.openai;
 
+import app.external.http.HttpProviderTransport;
 import app.external.systemone.dto.request.SystemOneRequest;
 import app.external.systemone.dto.response.SystemOneResult;
 import app.external.systemone.http.AbstractHttpSystemOneClient;
-import app.external.systemone.http.SystemOneHttpTransport;
 import app.external.systemone.openai.config.OpenAiDecisionsProperties;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -15,7 +15,7 @@ public class DefaultOpenAiSystemOneClient extends AbstractHttpSystemOneClient {
   private final OpenAiDecisionsMapper mapper;
 
   public DefaultOpenAiSystemOneClient(
-      SystemOneHttpTransport transport,
+      HttpProviderTransport transport,
       OpenAiDecisionsMapper mapper,
       OpenAiDecisionsProperties properties,
       ObjectMapper objectMapper) {

@@ -1,20 +1,17 @@
 package app.external.systemone.http;
 
+import app.external.http.HttpExchange;
+import app.external.http.HttpProviderTransport;
 import app.external.http.ProviderErrorSummary;
 import app.external.systemone.SystemOneClient;
 import app.external.systemone.dto.request.SystemOneRequest;
 import app.external.systemone.dto.response.SystemOneFailureType;
 import app.external.systemone.dto.response.SystemOneResult;
 import app.external.systemone.dto.response.SystemOneResult.Failure;
-import app.external.systemone.http.SystemOneHttpTransport.RawResponse;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import java.net.SocketTimeoutException;
-import java.net.http.HttpTimeoutException;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.web.client.ResourceAccessException;
-import org.springframework.web.client.RestClientException;
 
 /**
  * HTTP 공급자 공통 골격. 설정 검증, 전송 오류와 HTTP 상태의 실패 분류, 로깅을 담당하고 계약 변환은 공급자 구현체에 맡긴다.
@@ -27,13 +24,13 @@ public abstract class AbstractHttpSystemOneClient implements SystemOneClient {
   static final String SERIALIZATION_FAILURE_MESSAGE = "요청 본문을 JSON으로 직렬화할 수 없습니다";
 
   private final String providerName;
-  private final SystemOneHttpTransport transport;
+  private final HttpProviderTransport transport;
   private final SystemOneProviderProperties properties;
   private final ObjectMapper objectMapper;
 
   protected AbstractHttpSystemOneClient(
       String providerName,
-      SystemOneHttpTransport transport,
+      HttpProviderTransport transport,
       SystemOneProviderProperties properties,
       ObjectMapper objectMapper) {
     this.providerName = providerName;
@@ -109,16 +106,14 @@ public abstract class AbstractHttpSystemOneClient implements SystemOneClient {
           Failure.of(SystemOneFailureType.INVALID_REQUEST, SERIALIZATION_FAILURE_MESSAGE));
     }
 
-    RawResponse response;
-    try {
-      response = transport.post(body);
-    } catch (ResourceAccessException e) {
-      return Called.of(transportFailure(e));
-    } catch (RestClientException e) {
-      return Called.of(Failure.of(SystemOneFailureType.TRANSPORT_ERROR, e.getMessage()));
+    HttpExchange exchange = transport.post(body);
+    if (exchange instanceof HttpExchange.NotReceived notReceived) {
+      return Called.of(
+          Failure.of(SystemOneFailureType.from(notReceived.kind()), notReceived.message()));
     }
+    HttpExchange.Received response = (HttpExchange.Received) exchange;
 
-    String requestId = requestIdHeader() == null ? null : response.header(requestIdHeader());
+    String requestId = response.header(requestIdHeader());
     if (!response.isSuccessful()) {
       return new Called(httpFailure(response), requestId);
     }
@@ -129,36 +124,12 @@ public abstract class AbstractHttpSystemOneClient implements SystemOneClient {
     }
   }
 
-  private Failure transportFailure(ResourceAccessException e) {
-    if (isTimeout(e)) {
-      return Failure.of(SystemOneFailureType.TIMEOUT, e.getMessage());
-    }
-    return Failure.of(SystemOneFailureType.TRANSPORT_ERROR, e.getMessage());
-  }
-
-  private boolean isTimeout(Throwable e) {
-    for (Throwable cause = e; cause != null; cause = cause.getCause()) {
-      if (cause instanceof HttpTimeoutException || cause instanceof SocketTimeoutException) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  private Failure httpFailure(RawResponse response) {
+  private Failure httpFailure(HttpExchange.Received response) {
     int status = response.status();
-    SystemOneFailureType type =
-        switch (status) {
-          case 400, 422 -> SystemOneFailureType.INVALID_REQUEST;
-          case 401, 403 -> SystemOneFailureType.UNAUTHORIZED;
-          case 429 -> SystemOneFailureType.RATE_LIMITED;
-          default ->
-              status >= 500
-                  ? SystemOneFailureType.PROVIDER_UNAVAILABLE
-                  : SystemOneFailureType.INVALID_RESPONSE;
-        };
     return new Failure(
-        type, status, ProviderErrorSummary.of(status, response.body(), objectMapper));
+        SystemOneFailureType.from(response.failureKind()),
+        status,
+        ProviderErrorSummary.of(status, response.body(), objectMapper));
   }
 
   private record Called(SystemOneResult result, String requestId) {
