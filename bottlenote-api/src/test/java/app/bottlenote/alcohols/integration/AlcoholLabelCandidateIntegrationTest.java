@@ -3,6 +3,7 @@ package app.bottlenote.alcohols.integration;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import app.bottlenote.IntegrationTestSupport;
+import app.bottlenote.alcohols.constant.AlcoholType;
 import app.bottlenote.alcohols.domain.Alcohol;
 import app.bottlenote.alcohols.facade.AlcoholLabelCandidateFacade;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
@@ -33,6 +34,7 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
   private Alcohol ardbegNonNumeric;
   private Alcohol ardbegNullAge;
   private Alcohol laphroaig10;
+  private Alcohol botanistGin;
 
   @BeforeEach
   void setUp() {
@@ -44,6 +46,12 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
     ardbegNonNumeric = persist("아드벡 언 오", "Ardbeg An Oa", "NAS");
     ardbegNullAge = persist("아드벡 우거다일", "Ardbeg Uigeadail", null);
     laphroaig10 = persist("라프로익 10년", "Laphroaig 10", "10");
+    botanistGin =
+        alcoholTestFactory.persistAlcohol(
+            Alcohol.builder()
+                .korName("더 보타니스트 아일라 드라이 진")
+                .engName("The Botanist Islay Dry Gin")
+                .type(AlcoholType.GIN));
     Alcohol deleted = persist("글렌피딕 15년", "Glenfiddich 15 Year Old", "15");
     jdbcTemplate.update("UPDATE alcohols SET deleted_at = NOW() WHERE id = ?", deleted.getId());
   }
@@ -85,6 +93,15 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
   }
 
   @Test
+  @DisplayName("위스키가 아닌 주종도 이름이 일치하면 후보에 포함한다")
+  void 위스키가_아닌_주류도_후보로_조회할_수_있다() {
+    assertThat(alcoholType(botanistGin)).isEqualTo(AlcoholType.GIN.name());
+
+    assertThat(ids(AlcoholLabelSearchInfo.of(List.of("Islay", "아드벡 5년"))))
+        .containsExactlyInAnyOrder(botanistGin.getId(), ardbegOneDigit.getId());
+  }
+
+  @Test
   @DisplayName("후보에는 ID, 한글명, 영문명, 숙성 연수, 캐스크를 저장된 값 그대로 담는다")
   void 후보_요약을_저장된_값으로_돌려준다() {
     List<AlcoholLabelCandidateItem> result =
@@ -104,6 +121,11 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
     return facade.findLabelCandidates(query).stream()
         .map(AlcoholLabelCandidateItem::alcoholId)
         .toList();
+  }
+
+  private String alcoholType(Alcohol alcohol) {
+    return jdbcTemplate.queryForObject(
+        "SELECT type FROM alcohols WHERE id = ?", String.class, alcohol.getId());
   }
 
   private Alcohol persist(String korName, String engName, String age) {
