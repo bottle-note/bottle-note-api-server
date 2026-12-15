@@ -3,6 +3,7 @@ package app.external.imagereading.openai;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import app.external.LogCapture;
+import app.external.decision.StubProviderServer;
 import app.external.imagereading.dto.request.ImageReadingRequest;
 import app.external.imagereading.dto.response.ImageReadingFailureType;
 import app.external.imagereading.dto.response.ImageReadingResult;
@@ -10,7 +11,6 @@ import app.external.imagereading.dto.response.ImageReadingResult.Failure;
 import app.external.imagereading.dto.response.ImageReadingResult.Success;
 import app.external.imagereading.openai.config.OpenAiImageReadingProperties;
 import app.external.media.InputImage;
-import app.external.systemone.StubProviderServer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
