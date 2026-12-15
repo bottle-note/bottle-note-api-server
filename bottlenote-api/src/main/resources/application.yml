@@ -76,6 +76,18 @@ bottlenote:
   observability:
     visitor-telemetry:
       enabled: false
+  # Admin 라벨 사진 분석. 수치는 ADR의 미결 값이며 Admin 사용 결과로 정한다
+  vision:
+    limits:
+      max-concurrent-analyses: ${VISION_MAX_CONCURRENT_ANALYSES:2}
+      analysis-lease: ${VISION_ANALYSIS_LEASE:2m}
+      analyses-per-admin: ${VISION_ANALYSES_PER_ADMIN:100}
+      admin-window: ${VISION_ADMIN_WINDOW:1d}
+    label-cache:
+      ttl: ${VISION_LABEL_CACHE_TTL:7d}
+    photo-gate:
+      # 비우면 사진 판정을 기록만 하고 항상 라벨 판독으로 넘긴다
+      reject-threshold: ${VISION_GATE_REJECT_THRESHOLD:}
   # admin 방문자 통계에서 제외할 트래픽 (기존 admin 앱 값)
   statistics:
     exclusion:

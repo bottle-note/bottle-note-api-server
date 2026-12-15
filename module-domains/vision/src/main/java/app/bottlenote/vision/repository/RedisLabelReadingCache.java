@@ -1,0 +1,62 @@
+package app.bottlenote.vision.repository;
+
+import app.bottlenote.vision.config.VisionProperties;
+import app.bottlenote.vision.domain.LabelCacheKey;
+import app.bottlenote.vision.domain.LabelReading;
+import app.bottlenote.vision.domain.LabelReadingCache;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.stereotype.Repository;
+
+/** 판독 결과를 JSON으로 Redis에 보관한다. 읽을 수 없는 값은 없는 것으로 보고 다시 판독한다. */
+@Slf4j
+@Repository
+public class RedisLabelReadingCache implements LabelReadingCache {
+  private static final String KEY_PREFIX = "bn:vision:label:";
+
+  private final StringRedisTemplate redisTemplate;
+  private final ObjectMapper objectMapper;
+  private final VisionProperties properties;
+
+  public RedisLabelReadingCache(
+      StringRedisTemplate redisTemplate, ObjectMapper objectMapper, VisionProperties properties) {
+    this.redisTemplate = redisTemplate;
+    this.objectMapper = objectMapper;
+    this.properties = properties;
+  }
+
+  @Override
+  public Optional<LabelReading.Read> find(LabelCacheKey key) {
+    String value = redisTemplate.opsForValue().get(redisKey(key));
+    if (value == null) {
+      return Optional.empty();
+    }
+    try {
+      return Optional.of(objectMapper.readValue(value, LabelReading.Read.class));
+    } catch (JsonProcessingException e) {
+      log.warn("[Vision] 판독 캐시 값을 읽지 못해 다시 판독합니다 key={}", redisKey(key));
+      return Optional.empty();
+    }
+  }
+
+  @Override
+  public void save(LabelCacheKey key, LabelReading.Read reading) {
+    try {
+      redisTemplate
+          .opsForValue()
+          .set(
+              redisKey(key),
+              objectMapper.writeValueAsString(reading),
+              properties.labelCache().ttl());
+    } catch (JsonProcessingException e) {
+      throw new IllegalStateException("판독 결과를 직렬화할 수 없습니다", e);
+    }
+  }
+
+  private static String redisKey(LabelCacheKey key) {
+    return KEY_PREFIX + key.photoFingerprint() + ":" + key.model() + ":" + key.promptVersion();
+  }
+}

@@ -1,0 +1,43 @@
+package app.bottlenote.vision.service;
+
+import app.bottlenote.alcohols.fixture.FakeAlcoholLabelCandidateFacade;
+import app.bottlenote.common.file.fixture.FakeServerFileUploader;
+import app.bottlenote.vision.config.VisionProperties;
+import app.bottlenote.vision.fixture.FakeAnalysisAdmission;
+import app.bottlenote.vision.fixture.FakeLabelReader;
+import app.bottlenote.vision.fixture.FakePhotoGate;
+import app.bottlenote.vision.fixture.InMemoryLabelReadingCache;
+import app.bottlenote.vision.fixture.InMemoryVisionAnalysisRepository;
+import app.bottlenote.vision.fixture.InMemoryVisionRegistrationRepository;
+import app.bottlenote.vision.service.photo.PhotoPreprocessor;
+import java.time.Duration;
+
+/** 운영 단계 구현을 Fake·InMemory 포트로 조립한 분석 파이프라인. 테스트마다 새로 만든다. */
+final class VisionPipeline {
+  final FakeAnalysisAdmission admission = new FakeAnalysisAdmission();
+  final InMemoryLabelReadingCache cache = new InMemoryLabelReadingCache();
+  final FakePhotoGate gate = new FakePhotoGate();
+  final FakeLabelReader reader = new FakeLabelReader();
+  final FakeAlcoholLabelCandidateFacade catalog = new FakeAlcoholLabelCandidateFacade();
+  final FakeServerFileUploader storage = new FakeServerFileUploader();
+  final InMemoryVisionAnalysisRepository analyses = new InMemoryVisionAnalysisRepository();
+  final InMemoryVisionRegistrationRepository requests = new InMemoryVisionRegistrationRepository();
+  final VisionAnalysisRecordService recordService =
+      new VisionAnalysisRecordService(storage, storage, analyses, requests);
+  final VisionAnalysisService service;
+
+  VisionPipeline(Double gateRejectThreshold) {
+    VisionProperties properties =
+        new VisionProperties(
+            new VisionProperties.Limits(2, Duration.ofMinutes(2), 100, Duration.ofDays(1)),
+            new VisionProperties.LabelCache(Duration.ofDays(7)),
+            new VisionProperties.PhotoGate(gateRejectThreshold));
+    service =
+        new VisionAnalysisService(
+            admission,
+            new PhotoPreprocessor(),
+            new LabelReadingStage(cache, gate, reader, properties),
+            new LabelMatchingStage(new CandidateLookup(catalog)),
+            recordService);
+  }
+}

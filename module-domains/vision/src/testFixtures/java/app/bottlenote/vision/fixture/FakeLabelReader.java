@@ -1,0 +1,53 @@
+package app.bottlenote.vision.fixture;
+
+import app.bottlenote.vision.constant.VisionFailureReason;
+import app.bottlenote.vision.domain.BottleLabel;
+import app.bottlenote.vision.domain.LabelReader;
+import app.bottlenote.vision.domain.LabelReading;
+import app.bottlenote.vision.domain.ModelUsage;
+import app.external.media.InputImage;
+import java.util.ArrayList;
+import java.util.List;
+
+/** 라벨 판독 포트의 테스트 더블. 정한 판독을 돌려주고 받은 사진을 기록한다. */
+public class FakeLabelReader implements LabelReader {
+  public static final String MODEL = "fake-label-reader";
+  public static final String PROMPT_VERSION = "fake-prompt-v1";
+  public static final ModelUsage USAGE = new ModelUsage(100, 20);
+
+  private final List<InputImage> photos = new ArrayList<>();
+  private LabelReading reading =
+      new LabelReading.Failed(VisionFailureReason.READER_NOT_CONFIGURED, "판독 결과를 정하지 않았습니다");
+
+  @Override
+  public LabelReading read(InputImage photo) {
+    photos.add(photo);
+    return reading;
+  }
+
+  @Override
+  public String model() {
+    return MODEL;
+  }
+
+  @Override
+  public String promptVersion() {
+    return PROMPT_VERSION;
+  }
+
+  public void reads(BottleLabel label) {
+    this.reading = new LabelReading.Read(label, MODEL, USAGE);
+  }
+
+  public void fails(VisionFailureReason reason) {
+    this.reading = new LabelReading.Failed(reason, reason.name());
+  }
+
+  public List<InputImage> photos() {
+    return List.copyOf(photos);
+  }
+
+  public int callCount() {
+    return photos.size();
+  }
+}

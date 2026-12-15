@@ -1,0 +1,381 @@
+package app.bottlenote.vision.service;
+
+import static app.bottlenote.vision.constant.StageOutcome.COMPLETED;
+import static app.bottlenote.vision.constant.StageOutcome.HIT;
+import static app.bottlenote.vision.constant.StageOutcome.MISS;
+import static app.bottlenote.vision.constant.StageOutcome.STOPPED;
+import static app.bottlenote.vision.constant.VisionStage.ADMISSION;
+import static app.bottlenote.vision.constant.VisionStage.CANDIDATE_LOOKUP;
+import static app.bottlenote.vision.constant.VisionStage.EVIDENCE;
+import static app.bottlenote.vision.constant.VisionStage.LABEL_CACHE;
+import static app.bottlenote.vision.constant.VisionStage.LABEL_READING;
+import static app.bottlenote.vision.constant.VisionStage.PHOTO_GATE;
+import static app.bottlenote.vision.constant.VisionStage.PREPROCESS;
+import static app.bottlenote.vision.constant.VisionStage.SCORING;
+import static app.bottlenote.vision.fixture.VisionTestPhotos.jpeg;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
+import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
+import app.bottlenote.common.file.exception.FileExceptionCode;
+import app.bottlenote.vision.constant.PhotoGateChoice;
+import app.bottlenote.vision.constant.StageOutcome;
+import app.bottlenote.vision.constant.VisionFailureReason;
+import app.bottlenote.vision.constant.VisionOutcome;
+import app.bottlenote.vision.constant.VisionStage;
+import app.bottlenote.vision.domain.BottleLabel;
+import app.bottlenote.vision.domain.CandidateAlcohol;
+import app.bottlenote.vision.domain.StageRecord;
+import app.bottlenote.vision.domain.VisionAnalysis;
+import app.bottlenote.vision.domain.VisionAnalysisResult;
+import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
+import app.bottlenote.vision.fixture.FakeLabelReader;
+import java.math.BigDecimal;
+import java.util.List;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+@Tag("unit")
+@DisplayName("[unit] [service] 라벨 사진 분석 파이프라인")
+class VisionAnalysisServiceTest {
+  private static final long ADMIN_ID = 7L;
+  private static final BottleLabel GLENALLACHIE =
+      new BottleLabel(true, true, "GlenAllachie 8yo", "글렌알라키 8년", "AGED 8 YEARS", "", "", "");
+  private static final AlcoholLabelCandidateItem EIGHT =
+      new AlcoholLabelCandidateItem(279L, "글렌알라키 8년", "GlenAllachie 8yo", "8", null);
+  private static final AlcoholLabelCandidateItem EIGHT_FINISH =
+      new AlcoholLabelCandidateItem(
+          5424L, "글렌알라키 8년 버진 오크 피니시", "GlenAllachie 8yo Virgin Oak Finish", "8", null);
+  private static final AlcoholLabelSearchInfo GLENALLACHIE_8 =
+      new AlcoholLabelSearchInfo(List.of("glenallachie", "글렌알라키"), 8);
+
+  private VisionPipeline pipeline = new VisionPipeline(null);
+
+  @Nested
+  @DisplayName("결과 종류")
+  class Outcomes {
+
+    @Test
+    @DisplayName("라벨을 읽어 첫 후보를 확정하면 확정 결과를 돌려주고 단계와 사용량을 기록한다")
+    void 제품을_확정할_수_있다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.catalog.respond(GLENALLACHIE_8, List.of(EIGHT));
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result)
+          .isInstanceOfSatisfying(
+              VisionAnalysisResult.Matched.class,
+              matched -> assertThat(matched.alcohol()).isEqualTo(CandidateAlcohol.from(EIGHT)));
+      assertThat(stagesOf(result))
+          .containsExactly(
+              ADMISSION,
+              PREPROCESS,
+              LABEL_CACHE,
+              PHOTO_GATE,
+              LABEL_READING,
+              EVIDENCE,
+              CANDIDATE_LOOKUP,
+              SCORING);
+      VisionAnalysis saved = savedAnalysis(result);
+      assertThat(saved.getOutcome()).isEqualTo(VisionOutcome.MATCHED);
+      assertThat(saved.getMatchedAlcoholId()).isEqualTo(279L);
+      assertThat(saved.getCandidateAlcoholIds()).containsExactly(279L);
+      assertThat(saved.getLabel()).isEqualTo(GLENALLACHIE);
+      assertThat(saved.getGateChoice()).isEqualTo(PhotoGateChoice.READY);
+      assertThat(saved.getGateConfidence()).isEqualByComparingTo(new BigDecimal("0.9000"));
+      assertThat(saved.getModel()).isEqualTo(FakeLabelReader.MODEL);
+      assertThat(saved.getInputTokens()).isEqualTo(130);
+      assertThat(saved.getOutputTokens()).isEqualTo(25);
+      assertThat(saved.getStages()).isEqualTo(result.report().stages());
+      assertThat(pipeline.storage.find(saved.getPhotoObjectKey()))
+          .hasValueSatisfying(
+              stored -> assertThat(stored.content()).hasSize(saved.getPhotoBytes()));
+      assertThat(pipeline.admission.heldSlots()).isZero();
+    }
+
+    @Test
+    @DisplayName("확정하지 못하면 순위대로 후보를 돌려주고 후보 ID를 순서대로 기록한다")
+    void 후보를_돌려줄_수_있다() {
+      pipeline.reader.reads(new BottleLabel(true, true, "GlenAllachie", "", "", "", "", ""));
+      pipeline.catalog.respond(
+          AlcoholLabelSearchInfo.of(List.of("glenallachie")), List.of(EIGHT_FINISH, EIGHT));
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result).isInstanceOf(VisionAnalysisResult.Candidates.class);
+      assertThat(savedAnalysis(result).getCandidateAlcoholIds()).containsExactly(279L, 5424L);
+    }
+
+    @Test
+    @DisplayName("후보가 없거나 검색어가 없으면 불일치로 끝낸다")
+    void 불일치로_끝낼_수_있다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      VisionAnalysisResult noCandidate = analyze(jpeg(400, 200));
+      pipeline.reader.reads(new BottleLabel(true, true, "12", "", "40%", "", "", ""));
+      VisionAnalysisResult noTerms = analyze(jpeg(400, 201));
+
+      assertThat(noCandidate).isInstanceOf(VisionAnalysisResult.NoMatch.class);
+      assertThat(noTerms).isInstanceOf(VisionAnalysisResult.NoMatch.class);
+      assertThat(stagesOf(noTerms)).endsWith(EVIDENCE).doesNotContain(CANDIDATE_LOOKUP);
+    }
+
+    @Test
+    @DisplayName("판독 결과에 병이 없으면 병 아님, 글자를 읽지 못했으면 판독 불가로 끝내고 후보를 찾지 않는다")
+    void 판독_결과로_병_아님과_판독_불가를_가린다() {
+      pipeline.reader.reads(new BottleLabel(false, false, "", "", "", "", "", ""));
+      VisionAnalysisResult notBottle = analyze(jpeg(400, 200));
+      pipeline.reader.reads(new BottleLabel(true, false, "", "", "", "", "", ""));
+      VisionAnalysisResult unreadable = analyze(jpeg(400, 201));
+
+      assertThat(notBottle).isInstanceOf(VisionAnalysisResult.NotBottle.class);
+      assertThat(unreadable).isInstanceOf(VisionAnalysisResult.Unreadable.class);
+      assertThat(stagesOf(unreadable)).endsWith(LABEL_READING);
+      assertThat(pipeline.catalog.queries()).isEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("사진 판정")
+  class PhotoGateCase {
+
+    @Test
+    @DisplayName("기준값이 없으면 병 없음 판정을 기록만 하고 라벨 판독을 호출한다")
+    void 기준값이_없으면_판정을_기록만_한다() {
+      pipeline.gate.judges(PhotoGateChoice.NO_BOTTLE, 0.99);
+      pipeline.reader.reads(GLENALLACHIE);
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(pipeline.reader.callCount()).isEqualTo(1);
+      assertThat(result).isInstanceOf(VisionAnalysisResult.NoMatch.class);
+      assertThat(outcomeOf(result, PHOTO_GATE)).isEqualTo(COMPLETED);
+      assertThat(savedAnalysis(result).getGateChoice()).isEqualTo(PhotoGateChoice.NO_BOTTLE);
+    }
+
+    @Test
+    @DisplayName("사진 판정에 실패해도 라벨 판독으로 넘기고 판정은 비워 기록한다")
+    void 판정_실패는_라벨_판독으로_넘긴다() {
+      pipeline = new VisionPipeline(0.8);
+      pipeline.gate.fails("TIMEOUT");
+      pipeline.reader.reads(GLENALLACHIE);
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(pipeline.reader.callCount()).isEqualTo(1);
+      assertThat(outcomeOf(result, PHOTO_GATE)).isEqualTo(StageOutcome.FAILED);
+      assertThat(savedAnalysis(result).getGateChoice()).isNull();
+    }
+
+    @ParameterizedTest(name = "{0} {1} (기준값 0.8) -> {2}")
+    @CsvSource({
+      "NO_BOTTLE, 0.8, NOT_BOTTLE",
+      "UNREADABLE_LABEL, 0.95, UNREADABLE",
+      "NO_BOTTLE, 0.79, NO_MATCH",
+      "UNCERTAIN, 0.99, NO_MATCH",
+      "READY, 0.99, NO_MATCH"
+    })
+    @DisplayName("기준값 이상의 확률로 병 없음이나 판독 불가가 나오면 라벨 판독 없이 끝낸다")
+    void 기준값을_넘는_판정은_라벨_판독_없이_끝낸다(
+        PhotoGateChoice choice, double probability, VisionOutcome expected) {
+      pipeline = new VisionPipeline(0.8);
+      pipeline.gate.judges(choice, probability);
+      pipeline.reader.reads(GLENALLACHIE);
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result.outcome()).isEqualTo(expected);
+      boolean stopped = expected != VisionOutcome.NO_MATCH;
+      assertThat(pipeline.reader.callCount()).isEqualTo(stopped ? 0 : 1);
+      if (stopped) {
+        assertThat(stagesOf(result)).endsWith(PHOTO_GATE);
+        assertThat(outcomeOf(result, PHOTO_GATE)).isEqualTo(STOPPED);
+        assertThat(savedAnalysis(result).getLabel()).isNull();
+      }
+    }
+  }
+
+  @Nested
+  @DisplayName("판독 캐시")
+  class LabelCacheCase {
+
+    @Test
+    @DisplayName("같은 사진은 사진 판정과 라벨 판독을 재사용하고 후보는 다시 조회한다")
+    void 같은_사진의_판독을_재사용하고_후보는_다시_조회한다() {
+      byte[] photo = jpeg(400, 200);
+      pipeline.reader.reads(GLENALLACHIE);
+      analyze(photo);
+      int queriesBefore = pipeline.catalog.queries().size();
+      pipeline.catalog.respond(GLENALLACHIE_8, List.of(EIGHT));
+
+      VisionAnalysisResult second = analyze(photo);
+
+      assertThat(second).isInstanceOf(VisionAnalysisResult.Matched.class);
+      assertThat(pipeline.gate.callCount()).isEqualTo(1);
+      assertThat(pipeline.reader.callCount()).isEqualTo(1);
+      assertThat(pipeline.catalog.queries()).hasSizeGreaterThan(queriesBefore);
+      assertThat(stagesOf(second))
+          .containsExactly(ADMISSION, PREPROCESS, LABEL_CACHE, EVIDENCE, CANDIDATE_LOOKUP, SCORING);
+      assertThat(outcomeOf(second, LABEL_CACHE)).isEqualTo(HIT);
+      VisionAnalysis saved = savedAnalysis(second);
+      assertThat(saved.isLabelCacheHit()).isTrue();
+      assertThat(saved.getModel()).isEqualTo(FakeLabelReader.MODEL);
+      assertThat(saved.getInputTokens()).isZero();
+
+      analyze(jpeg(400, 201));
+      assertThat(pipeline.reader.callCount()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("실패한 판독은 캐시하지 않아 같은 사진을 다시 판독한다")
+    void 실패한_판독은_다시_호출한다() {
+      byte[] photo = jpeg(400, 200);
+      pipeline.reader.fails(VisionFailureReason.READER_UNAVAILABLE);
+
+      VisionAnalysisResult first = analyze(photo);
+      pipeline.reader.reads(GLENALLACHIE);
+      VisionAnalysisResult second = analyze(photo);
+
+      assertThat(first)
+          .isEqualTo(
+              new VisionAnalysisResult.Failed(
+                  first.report(), LABEL_READING, VisionFailureReason.READER_UNAVAILABLE));
+      VisionAnalysis failed = savedAnalysis(first);
+      assertThat(failed.getOutcome()).isEqualTo(VisionOutcome.FAILED);
+      assertThat(failed.getFailureStage()).isEqualTo(LABEL_READING);
+      assertThat(failed.getFailureReason()).isEqualTo(VisionFailureReason.READER_UNAVAILABLE);
+      assertThat(outcomeOf(second, LABEL_CACHE)).isEqualTo(MISS);
+      assertThat(pipeline.reader.callCount()).isEqualTo(2);
+    }
+  }
+
+  @Nested
+  @DisplayName("한도와 전처리")
+  class Guards {
+
+    @ParameterizedTest
+    @CsvSource({"CONCURRENCY_LIMIT_EXCEEDED", "CALL_LIMIT_EXCEEDED"})
+    @DisplayName("한도를 넘으면 사진을 다루지 않고 모델도 호출하지 않으며 기록을 남기지 않는다")
+    void 한도를_넘으면_거절한다(VisionFailureReason reason) {
+      pipeline.admission.rejectWith(reason);
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result)
+          .isEqualTo(new VisionAnalysisResult.Failed(result.report(), ADMISSION, reason));
+      assertThat(stagesOf(result)).containsExactly(ADMISSION);
+      assertNothingCalledOrRecorded(result);
+    }
+
+    @Test
+    @DisplayName("전처리에서 거절하면 모델을 호출하지 않고 기록 없이 거절 사유를 돌려주며 자리를 돌려준다")
+    void 전처리_거절은_기록하지_않는다() {
+      VisionAnalysisResult result = analyze(new byte[] {1, 2, 3, 4});
+
+      assertThat(result)
+          .isEqualTo(
+              new VisionAnalysisResult.Failed(
+                  result.report(), PREPROCESS, VisionFailureReason.UNSUPPORTED_FORMAT));
+      assertNothingCalledOrRecorded(result);
+      assertThat(pipeline.admission.heldSlots()).isZero();
+    }
+
+    @Test
+    @DisplayName("모델로 보내는 사진은 다시 인코딩한 JPEG다")
+    void 다시_인코딩한_사진만_모델로_보낸다() {
+      byte[] upload = jpeg(400, 200);
+      pipeline.reader.reads(GLENALLACHIE);
+
+      VisionAnalysisResult result = analyze(upload);
+
+      byte[] sent = pipeline.reader.photos().getFirst().data();
+      assertThat(sent).isNotEqualTo(upload);
+      assertThat(pipeline.storage.find(savedAnalysis(result).getPhotoObjectKey()))
+          .hasValueSatisfying(stored -> assertThat(stored.content()).isEqualTo(sent));
+    }
+  }
+
+  @Nested
+  @DisplayName("기록 저장")
+  class Recording {
+
+    @Test
+    @DisplayName("사진 업로드에 실패하면 기록 없이 기록 단계 실패를 돌려준다")
+    void 업로드_실패를_돌려준다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.storage.failWith(FileExceptionCode.UPLOAD_FAILED);
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result)
+          .isEqualTo(
+              new VisionAnalysisResult.Failed(
+                  result.report(), VisionStage.RECORD, VisionFailureReason.PHOTO_STORAGE_FAILED));
+      assertThat(pipeline.analyses.findAll()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("사진을 올린 뒤 기록 저장에 실패하면 올린 사진을 지우고 저장 실패를 돌려준다")
+    void 기록_저장에_실패하면_사진을_지운다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.analyses.failOnSave();
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result)
+          .isEqualTo(
+              new VisionAnalysisResult.Failed(
+                  result.report(), VisionStage.RECORD, VisionFailureReason.RECORD_FAILED));
+      assertThat(pipeline.storage.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("올린 사진을 지우는 데도 실패하면 사진은 남지만 원래의 저장 실패를 돌려준다")
+    void 보상_삭제가_실패해도_저장_실패를_돌려준다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.analyses.failOnSave();
+      pipeline.storage.failDeleteWith(FileExceptionCode.DELETE_FAILED);
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result)
+          .isInstanceOfSatisfying(
+              VisionAnalysisResult.Failed.class,
+              failed -> assertThat(failed.reason()).isEqualTo(VisionFailureReason.RECORD_FAILED));
+      assertThat(pipeline.storage.count()).isEqualTo(1);
+    }
+  }
+
+  private VisionAnalysisResult analyze(byte[] photo) {
+    return pipeline.service.analyze(new VisionAnalysisRequest(ADMIN_ID, photo));
+  }
+
+  private VisionAnalysis savedAnalysis(VisionAnalysisResult result) {
+    assertThat(result.report().analysisId()).isNotNull();
+    return pipeline.analyses.findById(result.report().analysisId()).orElseThrow();
+  }
+
+  private void assertNothingCalledOrRecorded(VisionAnalysisResult result) {
+    assertThat(result.report().analysisId()).isNull();
+    assertThat(pipeline.gate.callCount()).isZero();
+    assertThat(pipeline.reader.callCount()).isZero();
+    assertThat(pipeline.analyses.findAll()).isEmpty();
+    assertThat(pipeline.storage.count()).isZero();
+  }
+
+  private static List<VisionStage> stagesOf(VisionAnalysisResult result) {
+    return result.report().stages().stream().map(StageRecord::stage).toList();
+  }
+
+  private static StageOutcome outcomeOf(VisionAnalysisResult result, VisionStage stage) {
+    return result.report().stages().stream()
+        .filter(record -> record.stage() == stage)
+        .findFirst()
+        .orElseThrow()
+        .outcome();
+  }
+}
