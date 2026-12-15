@@ -8,6 +8,7 @@ import java.io.IOException;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 
 /** JPEG는 헤더의 해상도를 먼저 확인하고, 디코딩한 뒤 EXIF 회전 방향을 픽셀에 반영한다. */
 final class JpegPhotoDecoder {
@@ -16,7 +17,8 @@ final class JpegPhotoDecoder {
 
   static DecodeResult decode(byte[] jpeg) {
     ImageReader reader = ImageIO.getImageReadersByFormatName("jpeg").next();
-    try (ImageInputStream input = ImageIO.createImageInputStream(new ByteArrayInputStream(jpeg))) {
+    // ImageIO 기본 설정은 디스크 캐시를 허용해 원본과 EXIF가 임시 파일을 거칠 수 있다
+    try (ImageInputStream input = new MemoryCacheImageInputStream(new ByteArrayInputStream(jpeg))) {
       reader.setInput(input, true, true);
       if (!PhotoLimits.withinResolution(reader.getWidth(0), reader.getHeight(0))) {
         return new DecodeResult.Refused(RESOLUTION_EXCEEDED);

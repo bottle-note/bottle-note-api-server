@@ -11,7 +11,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
-/** 판독 결과를 JSON으로 Redis에 보관한다. 읽을 수 없는 값은 없는 것으로 보고 다시 판독한다. */
+/** 판독 결과를 JSON으로 Redis에 보관한다. 읽을 수 없거나 필수 값이 빠진 값은 없는 것으로 보고 다시 판독한다. */
 @Slf4j
 @Repository
 public class RedisLabelReadingCache implements LabelReadingCache {
@@ -35,7 +35,8 @@ public class RedisLabelReadingCache implements LabelReadingCache {
       return Optional.empty();
     }
     try {
-      return Optional.of(objectMapper.readValue(value, LabelReading.Read.class));
+      // JSON null은 값이 없는 것으로 본다
+      return Optional.ofNullable(objectMapper.readValue(value, LabelReading.Read.class));
     } catch (JsonProcessingException e) {
       log.warn("[Vision] 판독 캐시 값을 읽지 못해 다시 판독합니다 key={}", redisKey(key));
       return Optional.empty();

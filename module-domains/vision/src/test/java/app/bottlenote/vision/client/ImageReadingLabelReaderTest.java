@@ -9,7 +9,6 @@ import app.bottlenote.vision.domain.ModelUsage;
 import app.external.imagereading.dto.request.ImageReadingRequest;
 import app.external.imagereading.dto.response.ImageReadingFailureType;
 import app.external.imagereading.fixture.FakeImageReadingClient;
-import app.external.imagereading.openai.config.OpenAiImageReadingProperties;
 import app.external.media.InputImage;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Map;
@@ -18,6 +17,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
 
 @Tag("unit")
@@ -111,19 +111,61 @@ class ImageReadingLabelReaderTest {
   }
 
   @Test
-  @DisplayName("캐시 키의 모델은 설정 모델이고 프롬프트 버전은 Pod가 달라도 같다")
-  void 캐시_키는_설정_모델과_고정된_프롬프트_버전이다() {
-    ImageReadingLabelReader other = reader(new FakeImageReadingClient());
+  @DisplayName("캐시 키의 모델은 판독 클라이언트의 설정 모델 식별자이고 설정을 바꾸면 달라진다")
+  void 캐시_키의_모델은_설정_모델_식별자다() {
+    String before = reader.model();
+    client.useModelIdentifier("fake:other-model");
 
-    assertThat(reader.model()).isEqualTo(new OpenAiImageReadingProperties().getModel());
-    assertThat(reader.promptVersion()).hasSize(16).isEqualTo(other.promptVersion());
+    assertThat(before).isEqualTo(FakeImageReadingClient.DEFAULT_MODEL_IDENTIFIER);
+    assertThat(reader.model()).isEqualTo("fake:other-model");
+    assertThat(client.callCount()).isZero();
+  }
+
+  @Test
+  @DisplayName("프롬프트 버전은 Pod가 달라도 같다")
+  void 프롬프트_버전은_고정이다() {
+    assertThat(reader.promptVersion())
+        .hasSize(16)
+        .isEqualTo(reader(new FakeImageReadingClient()).promptVersion());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        "{}",
+        "null",
+        "{\"labelLegible\":true,\"englishName\":\"A\",\"koreanName\":\"\",\"visibleText\":\"\"}",
+        "{\"bottle\":\"true\",\"labelLegible\":true,\"englishName\":\"A\",\"koreanName\":\"\",\"visibleText\":\"\"}",
+        "{\"bottle\":1,\"labelLegible\":true,\"englishName\":\"A\",\"koreanName\":\"\",\"visibleText\":\"\"}",
+        "{\"bottle\":true,\"labelLegible\":true,\"englishName\":7,\"koreanName\":\"\",\"visibleText\":\"\"}",
+        "{\"bottle\":true,\"labelLegible\":true,\"englishName\":\"A\",\"visibleText\":\"\"}",
+        "{\"bottle\":true,\"labelLegible\":true,\"englishName\":\"A\",\"koreanName\":\"\",\"visibleText\":\"\",\"caskText\":3}"
+      })
+  @DisplayName("필수 필드가 없거나 타입이 틀린 출력은 INVALID_LABEL_OUTPUT으로 실패한다")
+  void 형식이_틀린_출력을_거부한다(String outputJson) {
+    client.willSucceed(outputJson);
+
+    assertThat(reader.read(PHOTO))
+        .isInstanceOfSatisfying(
+            LabelReading.Failed.class,
+            failed ->
+                assertThat(failed.reason()).isEqualTo(VisionFailureReason.INVALID_LABEL_OUTPUT));
+  }
+
+  @Test
+  @DisplayName("이전 형식에서 빠질 수 있는 캐스크·에디션·빈티지는 null이어도 읽는다")
+  void 선택_필드의_null을_읽는다() {
+    client.willSucceed(
+        """
+        {"bottle":true,"labelLegible":true,"englishName":"A","koreanName":"","visibleText":"",
+        "caskText":null,"editionText":null,"vintageText":null}
+        """);
+
+    assertThat(reader.read(PHOTO)).isInstanceOf(LabelReading.Read.class);
   }
 
   private static ImageReadingLabelReader reader(FakeImageReadingClient client) {
     return new ImageReadingLabelReader(
-        client,
-        new ObjectMapper(),
-        new OpenAiImageReadingProperties(),
-        new ClassPathResource("vision/prompts/bottle-label.txt"));
+        client, new ObjectMapper(), new ClassPathResource("vision/prompts/bottle-label.txt"));
   }
 }

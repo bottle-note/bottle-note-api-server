@@ -16,6 +16,8 @@ final class ExifOrientation {
   private static final int MARKER_SOS = 0xDA;
   private static final int MARKER_APP1 = 0xE1;
   private static final int TAG_ORIENTATION = 0x0112;
+  private static final int TIFF_HEADER_LENGTH = 8;
+  private static final int IFD_ENTRY_LENGTH = 12;
   private static final byte[] EXIF_HEADER = "Exif\0\0".getBytes(StandardCharsets.US_ASCII);
 
   private ExifOrientation() {}
@@ -28,8 +30,14 @@ final class ExifOrientation {
       if (marker == MARKER_SOS || length < 2 || offset + 2 + length > jpeg.length) {
         return NORMAL;
       }
-      if (marker == MARKER_APP1 && startsWithExif(jpeg, offset + 4)) {
-        return readTiff(ByteBuffer.wrap(jpeg, offset + 4 + EXIF_HEADER.length, length - 8).slice());
+      int payload = offset + 4;
+      int payloadLength = length - 2;
+      if (marker == MARKER_APP1
+          && payloadLength >= EXIF_HEADER.length
+          && startsWithExif(jpeg, payload)) {
+        return readTiff(
+            ByteBuffer.wrap(jpeg, payload + EXIF_HEADER.length, payloadLength - EXIF_HEADER.length)
+                .slice());
       }
       offset += 2 + length;
     }
@@ -66,23 +74,24 @@ final class ExifOrientation {
     return true;
   }
 
+  // 오프셋과 개수는 손상된 값일 수 있으므로 long으로 계산해 버퍼 안인지 먼저 확인한다
   private static int readTiff(ByteBuffer tiff) {
-    if (tiff.remaining() < 8) {
+    if (tiff.remaining() < TIFF_HEADER_LENGTH) {
       return NORMAL;
     }
     tiff.order(tiff.get(0) == 'M' ? ByteOrder.BIG_ENDIAN : ByteOrder.LITTLE_ENDIAN);
-    int ifd = tiff.getInt(4);
-    if (ifd < 0 || ifd + 2 > tiff.limit()) {
+    long ifd = Integer.toUnsignedLong(tiff.getInt(4));
+    if (ifd + 2 > tiff.limit()) {
       return NORMAL;
     }
-    int entries = tiff.getShort(ifd) & 0xFFFF;
+    int entries = tiff.getShort((int) ifd) & 0xFFFF;
     for (int i = 0; i < entries; i++) {
-      int entry = ifd + 2 + i * 12;
-      if (entry + 12 > tiff.limit()) {
+      long entry = ifd + 2 + (long) i * IFD_ENTRY_LENGTH;
+      if (entry + IFD_ENTRY_LENGTH > tiff.limit()) {
         return NORMAL;
       }
-      if ((tiff.getShort(entry) & 0xFFFF) == TAG_ORIENTATION) {
-        int value = tiff.getShort(entry + 8) & 0xFFFF;
+      if ((tiff.getShort((int) entry) & 0xFFFF) == TAG_ORIENTATION) {
+        int value = tiff.getShort((int) entry + 8) & 0xFFFF;
         return value >= 1 && value <= 8 ? value : NORMAL;
       }
     }

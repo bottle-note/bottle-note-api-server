@@ -14,14 +14,23 @@ import app.bottlenote.vision.domain.PreprocessResult;
 import app.bottlenote.vision.service.Sha256;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
+import java.util.stream.Stream;
+import javax.imageio.ImageIO;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("unit")
 @DisplayName("[unit] [service] 사진 전처리")
@@ -81,6 +90,42 @@ class PhotoPreprocessorTest {
       assertThat(contains(photo.jpeg(), "Exif")).isFalse();
       assertThat(contains(photo.jpeg(), "SecretCamera")).isFalse();
       assertThat(contains(upload, "SecretCamera")).isTrue();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("app.bottlenote.vision.service.photo.PhotoPreprocessorTest#corruptedExif")
+    @DisplayName("EXIF가 손상됐으면 예외 없이 기본 방향으로 다시 인코딩한다")
+    void 손상된_EXIF는_기본_방향을_쓴다(String description, byte[] app1Payload) {
+      NormalizedPhoto photo = accept(withApp1(jpeg(400, 200), app1Payload));
+
+      assertThat(photo.width()).isEqualTo(400);
+      assertThat(photo.height()).isEqualTo(200);
+      assertThat(isRed(read(photo.jpeg()).getRGB(50, 50))).as("왼쪽 위").isTrue();
+    }
+
+    @Test
+    @DisplayName("ImageIO의 디스크 캐시 디렉터리에 쓸 수 없어도 JPEG를 메모리에서 디코딩한다")
+    void 디스크_캐시_없이_JPEG를_디코딩한다() throws IOException {
+      byte[] upload = jpeg(400, 200);
+      Path cacheDirectory = Files.createTempDirectory("vision-imageio-cache");
+      File previousDirectory = ImageIO.getCacheDirectory();
+      boolean previousUseCache = ImageIO.getUseCache();
+      try {
+        ImageIO.setUseCache(true);
+        ImageIO.setCacheDirectory(cacheDirectory.toFile());
+        assertThat(cacheDirectory.toFile().setWritable(false)).isTrue();
+
+        accept(upload);
+
+        try (Stream<Path> files = Files.list(cacheDirectory)) {
+          assertThat(files).isEmpty();
+        }
+      } finally {
+        cacheDirectory.toFile().setWritable(true);
+        ImageIO.setCacheDirectory(previousDirectory);
+        ImageIO.setUseCache(previousUseCache);
+        Files.deleteIfExists(cacheDirectory);
+      }
     }
 
     @Test
@@ -158,6 +203,45 @@ class PhotoPreprocessorTest {
   @DisplayName("해상도 한도는 긴 변 10,000px 이하이면서 전체 5,000만 픽셀 이하다")
   void 해상도_한도의_경계를_판정한다(int width, int height, boolean expected) {
     assertThat(PhotoLimits.withinResolution(width, height)).isEqualTo(expected);
+  }
+
+  static Stream<Arguments> corruptedExif() {
+    byte[] exif = "Exif\0\0".getBytes(StandardCharsets.US_ASCII);
+    return Stream.of(
+        Arguments.of("표식보다 짧은 APP1", "Exi".getBytes(StandardCharsets.US_ASCII)),
+        Arguments.of("TIFF 헤더가 없는 APP1", exif),
+        Arguments.of(
+            "버퍼를 넘는 IFD 오프셋",
+            concat(
+                exif, new byte[] {'M', 'M', 0, 42, 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xF0})),
+        Arguments.of(
+            "부호 없는 범위의 IFD 오프셋",
+            concat(
+                exif,
+                new byte[] {'M', 'M', 0, 42, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFE})),
+        Arguments.of(
+            "버퍼를 넘는 항목 수",
+            concat(exif, new byte[] {'M', 'M', 0, 42, 0, 0, 0, 8, (byte) 0xFF, (byte) 0xFF})));
+  }
+
+  /** SOI 바로 뒤에 주어진 내용의 APP1 세그먼트를 넣는다. */
+  private static byte[] withApp1(byte[] jpeg, byte[] payload) {
+    byte[] segment = new byte[4 + payload.length];
+    segment[0] = (byte) 0xFF;
+    segment[1] = (byte) 0xE1;
+    segment[2] = (byte) ((payload.length + 2) >> 8);
+    segment[3] = (byte) (payload.length + 2);
+    System.arraycopy(payload, 0, segment, 4, payload.length);
+    return concat(
+        Arrays.copyOfRange(jpeg, 0, 2), segment, Arrays.copyOfRange(jpeg, 2, jpeg.length));
+  }
+
+  private static byte[] concat(byte[]... parts) {
+    ByteArrayOutputStream output = new ByteArrayOutputStream();
+    for (byte[] part : parts) {
+      output.writeBytes(part);
+    }
+    return output.toByteArray();
   }
 
   private NormalizedPhoto accept(byte[] upload) {
