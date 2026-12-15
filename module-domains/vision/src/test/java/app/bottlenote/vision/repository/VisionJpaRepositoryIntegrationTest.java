@@ -12,6 +12,7 @@ import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.StageRecord;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
+import app.bottlenote.vision.domain.VisionPage;
 import app.bottlenote.vision.domain.VisionRegistration;
 import app.bottlenote.vision.domain.VisionRegistrationRepository;
 import app.bottlenote.vision.support.VisionDatabaseTestSupport;
@@ -118,6 +119,31 @@ class VisionJpaRepositoryIntegrationTest extends VisionDatabaseTestSupport {
 
     assertThatThrownBy(() -> requests.save(VisionRegistration.from(analysis)))
         .isInstanceOf(DataIntegrityViolationException.class);
+  }
+
+  @Test
+  @DisplayName("분석 기록과 등록 요청의 페이지 조회는 최근 건부터 page와 size로 자르고 전체 건수를 돌려준다")
+  void 최근_건부터_페이지로_조회할_수_있다() {
+    List<Long> ids = new java.util.ArrayList<>();
+    for (int i = 0; i < 3; i++) {
+      VisionAnalysis saved = analyses.save(analysis(VisionOutcome.NO_MATCH).build());
+      requests.save(VisionRegistration.from(saved));
+      ids.add(saved.getId());
+    }
+    entityManager.flush();
+    entityManager.clear();
+
+    VisionPage<VisionAnalysis> analysisPage = analyses.findPage(0, 2);
+    VisionPage<VisionRegistration> requestPage = requests.findPage(1, 2);
+
+    assertThat(analysisPage.totalElements()).isEqualTo(3);
+    assertThat(analysisPage.content())
+        .extracting(VisionAnalysis::getId)
+        .containsExactly(ids.get(2), ids.get(1));
+    assertThat(requestPage.totalElements()).isEqualTo(3);
+    assertThat(requestPage.content()).hasSize(1);
+    assertThat(requestPage.content().get(0).getAnalysisId()).isEqualTo(ids.get(0));
+    assertThat(requests.findById(requestPage.content().get(0).getId())).isPresent();
   }
 
   private static VisionAnalysis.VisionAnalysisBuilder analysis(VisionOutcome outcome) {
