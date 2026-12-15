@@ -7,6 +7,8 @@ import app.external.imagereading.dto.response.ImageReadingUsage;
 import app.external.imagereading.openai.config.OpenAiImageReadingProperties;
 import app.external.imagereading.openai.dto.OpenAiResponsesRequest;
 import app.external.imagereading.openai.dto.OpenAiResponsesResponse;
+import app.external.openai.OpenAiInputPart;
+import app.external.openai.OpenAiUserMessage;
 import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -35,14 +37,14 @@ public class OpenAiResponsesMapper {
 
   public OpenAiResponsesRequest toRequest(
       ImageReadingRequest request, OpenAiImageReadingProperties properties) {
-    List<Object> content =
+    List<OpenAiInputPart> content =
         List.of(
-            OpenAiResponsesRequest.InputText.of(request.instructions()),
-            OpenAiResponsesRequest.InputImage.of(request.image().toDataUrl()));
+            OpenAiInputPart.Text.of(request.instructions()),
+            OpenAiInputPart.Image.of(request.image()));
     String effort = properties.getReasoningEffort();
     return new OpenAiResponsesRequest(
         properties.getModel(),
-        List.of(OpenAiResponsesRequest.Message.user(content)),
+        List.of(OpenAiUserMessage.of(content)),
         new OpenAiResponsesRequest.Text(
             OpenAiResponsesRequest.Format.jsonSchema(request.schemaName(), request.schema())),
         properties.getMaxOutputTokens(),

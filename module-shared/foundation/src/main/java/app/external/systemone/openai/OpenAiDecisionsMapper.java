@@ -1,6 +1,8 @@
 package app.external.systemone.openai;
 
 import app.external.media.InputImage;
+import app.external.openai.OpenAiInputPart;
+import app.external.openai.OpenAiUserMessage;
 import app.external.systemone.dto.request.SystemOneQuestion;
 import app.external.systemone.dto.request.SystemOneRequest;
 import app.external.systemone.dto.response.SystemOneAnswer;
@@ -49,9 +51,7 @@ public class OpenAiDecisionsMapper {
       return text;
     }
     if (state instanceof InputImage image) {
-      return List.of(
-          OpenAiDecisionsRequest.UserMessage.of(
-              List.of(OpenAiDecisionsRequest.InputImagePart.of(image.toDataUrl()))));
+      return List.of(OpenAiUserMessage.of(List.of(OpenAiInputPart.Image.of(image))));
     }
     try {
       return objectMapper.writeValueAsString(state);
