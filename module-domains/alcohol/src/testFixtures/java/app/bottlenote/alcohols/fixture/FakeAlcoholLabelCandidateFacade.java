@@ -4,25 +4,24 @@ import app.bottlenote.alcohols.facade.AlcoholLabelCandidateFacade;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
 
 /**
- * AlcoholLabelCandidateFacade의 테스트 더블. 운영 구현과 같은 규칙(이름 부분 일치, 숙성 연수 조건)으로 등록한 후보를 거른다.
+ * AlcoholLabelCandidateFacade의 테스트 더블. 조회 조건별로 준비한 후보를 돌려주고 받은 조건을 기록한다.
  *
- * <p>MySQL 기본 collation처럼 대소문자를 구분하지 않는다. 받은 조건은 {@link #queries()}로 확인한다.
+ * <p>검색 규칙은 재현하지 않는다. 준비하지 않은 조건에는 빈 목록을 돌려준다.
  */
 public class FakeAlcoholLabelCandidateFacade implements AlcoholLabelCandidateFacade {
-  private static final Pattern AGE_NUMBER = Pattern.compile("^(0?[1-9]|[1-9][0-9])$");
 
-  private final Map<Long, AlcoholLabelCandidateItem> alcohols = new LinkedHashMap<>();
+  private final Map<AlcoholLabelSearchInfo, List<AlcoholLabelCandidateItem>> responses =
+      new HashMap<>();
   private final List<AlcoholLabelSearchInfo> queries = new ArrayList<>();
 
-  public void add(AlcoholLabelCandidateItem item) {
-    alcohols.put(item.alcoholId(), item);
+  /** 지정한 조회 조건에 돌려줄 후보를 준비한다. */
+  public void respond(AlcoholLabelSearchInfo query, List<AlcoholLabelCandidateItem> candidates) {
+    responses.put(query, List.copyOf(candidates));
   }
 
   public List<AlcoholLabelSearchInfo> queries() {
@@ -30,38 +29,13 @@ public class FakeAlcoholLabelCandidateFacade implements AlcoholLabelCandidateFac
   }
 
   public void clear() {
-    alcohols.clear();
+    responses.clear();
     queries.clear();
   }
 
   @Override
   public List<AlcoholLabelCandidateItem> findLabelCandidates(AlcoholLabelSearchInfo query) {
     queries.add(query);
-    return alcohols.values().stream()
-        .filter(item -> matchesName(item, query.terms()))
-        .filter(item -> query.ageYears() == null || matchesAge(item.age(), query.ageYears()))
-        .toList();
-  }
-
-  private boolean matchesName(AlcoholLabelCandidateItem item, List<String> terms) {
-    return terms.stream()
-        .map(term -> term.toLowerCase(Locale.ROOT))
-        .anyMatch(term -> contains(item.engName(), term) || contains(item.korName(), term));
-  }
-
-  private boolean contains(String name, String term) {
-    return name != null && name.toLowerCase(Locale.ROOT).contains(term);
-  }
-
-  private boolean matchesAge(String age, int ageYears) {
-    if (age == null) {
-      return true;
-    }
-    String trimmed = age.strip();
-    String expected = Integer.toString(ageYears);
-    String padded = expected.length() == 1 ? "0" + expected : expected;
-    return trimmed.equals(expected)
-        || trimmed.equals(padded)
-        || !AGE_NUMBER.matcher(trimmed).matches();
+    return responses.getOrDefault(query, List.of());
   }
 }

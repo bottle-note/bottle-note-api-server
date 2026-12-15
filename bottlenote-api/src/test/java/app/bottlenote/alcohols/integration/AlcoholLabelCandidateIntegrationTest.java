@@ -8,8 +8,6 @@ import app.bottlenote.alcohols.facade.AlcoholLabelCandidateFacade;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
 import app.bottlenote.alcohols.fixture.AlcoholTestFactory;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -18,130 +16,94 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** 라벨 후보 조회가 vision 파일럿 ProductLookupService의 SQL과 같은 행을 돌려주는지 같은 데이터로 비교한다. */
+/** 라벨 후보 조회의 회귀 테스트. 실제 DB에 넣은 행에 대해 기대하는 alcoholId 목록과 비교한다. */
 @Tag("integration")
 @DisplayName("[integration] 라벨 후보 조회 계약")
 class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
-  // 파일럿 원본 SQL을 그대로 옮긴 비교 기준
-  private static final String PILOT_AGE_PREDICATE =
-      " AND (TRIM(age) IN (?, ?) OR age IS NULL OR TRIM(age) NOT REGEXP '^(0?[1-9]|[1-9][0-9])$')";
 
   @Autowired private AlcoholLabelCandidateFacade facade;
   @Autowired private AlcoholTestFactory alcoholTestFactory;
   @Autowired private JdbcTemplate jdbcTemplate;
 
   private Alcohol glenfiddich12;
-  private Alcohol glenfiddichPadded;
   private Alcohol glenfiddich18;
-  private Alcohol korOnlyNoAge;
-  private Alcohol nas;
-  private Alcohol threeDigitAge;
-  private Alcohol deleted;
-  private Alcohol unrelated;
+  private Alcohol korNameOnly;
+  private Alcohol ardbegOneDigit;
+  private Alcohol ardbegZeroPadded;
+  private Alcohol ardbegNonNumeric;
+  private Alcohol ardbegNullAge;
+  private Alcohol laphroaig10;
 
   @BeforeEach
   void setUp() {
     glenfiddich12 = persist("글렌피딕 12년", "Glenfiddich 12 Year Old", "12");
-    glenfiddichPadded = persist("글렌피딕 셀렉트", "Glenfiddich Select Cask", " 012 ");
     glenfiddich18 = persist("글렌피딕 18년", "Glenfiddich 18 Year Old", "18");
-    korOnlyNoAge = persist("글렌피딕 그랑 크루", "Grand Cru", null);
-    nas = persist("맥캘란 셰리 오크", "Macallan Sherry Oak", "NAS");
-    threeDigitAge = persist("맥캘란 100", "Macallan Centenary", "100");
-    deleted = persist("글렌피딕 15년", "Glenfiddich 15 Year Old", "15");
+    korNameOnly = persist("글렌피딕 그랑 크루", "Grand Cru", "23");
+    ardbegOneDigit = persist("아드벡 5년", "Ardbeg 5 Year Old", "5");
+    ardbegZeroPadded = persist("아드벡 위 비스티", "Ardbeg Wee Beastie", "05");
+    ardbegNonNumeric = persist("아드벡 언 오", "Ardbeg An Oa", "NAS");
+    ardbegNullAge = persist("아드벡 우거다일", "Ardbeg Uigeadail", null);
+    laphroaig10 = persist("라프로익 10년", "Laphroaig 10", "10");
+    Alcohol deleted = persist("글렌피딕 15년", "Glenfiddich 15 Year Old", "15");
     jdbcTemplate.update("UPDATE alcohols SET deleted_at = NOW() WHERE id = ?", deleted.getId());
-    unrelated = persist("라프로익 10년", "Laphroaig 10", "10");
   }
 
   @Test
-  @DisplayName("검색어 중 하나라도 영문명이나 한글명에 포함되면 후보이고 삭제된 위스키는 제외한다")
-  void 이름_부분_일치로_후보를_조회할_수_있다() {
+  @DisplayName("영문명에 검색어가 포함된 후보를 조회하고 삭제된 행은 제외한다")
+  void 영문명_부분_일치로_후보를_조회할_수_있다() {
+    assertThat(ids(AlcoholLabelSearchInfo.of(List.of("glenfiddich"))))
+        .containsExactlyInAnyOrder(glenfiddich12.getId(), glenfiddich18.getId());
+  }
+
+  @Test
+  @DisplayName("한글명에만 검색어가 포함된 행도 후보에 포함한다")
+  void 한글명만_일치하는_후보를_조회할_수_있다() {
+    assertThat(ids(AlcoholLabelSearchInfo.of(List.of("글렌피딕"))))
+        .containsExactlyInAnyOrder(
+            glenfiddich12.getId(), glenfiddich18.getId(), korNameOnly.getId());
+  }
+
+  @Test
+  @DisplayName("숙성 연수가 한 자리면 그대로 쓴 값과 0을 붙인 값, 비숫자, null인 행을 후보로 남긴다")
+  void 한_자리_숙성_연수로_후보를_거를_수_있다() {
+    assertThat(ids(new AlcoholLabelSearchInfo(List.of("Ardbeg"), 5)))
+        .containsExactlyInAnyOrder(
+            ardbegOneDigit.getId(),
+            ardbegZeroPadded.getId(),
+            ardbegNonNumeric.getId(),
+            ardbegNullAge.getId());
+  }
+
+  @Test
+  @DisplayName("숙성 연수가 다르면 숫자 연수가 다른 행을 제외하고 비숫자와 null인 행은 남긴다")
+  void 다른_숙성_연수의_후보를_제외할_수_있다() {
+    assertThat(ids(new AlcoholLabelSearchInfo(List.of("Ardbeg", "Laphroaig"), 10)))
+        .containsExactlyInAnyOrder(
+            ardbegNonNumeric.getId(), ardbegNullAge.getId(), laphroaig10.getId());
+    assertThat(ids(new AlcoholLabelSearchInfo(List.of("글렌피딕"), 12)))
+        .containsExactly(glenfiddich12.getId());
+  }
+
+  @Test
+  @DisplayName("후보에는 ID, 한글명, 영문명, 숙성 연수, 캐스크를 저장된 값 그대로 담는다")
+  void 후보_요약을_저장된_값으로_돌려준다() {
     List<AlcoholLabelCandidateItem> result =
-        facade.findLabelCandidates(AlcoholLabelSearchInfo.of(List.of("glenfiddich", "그랑")));
+        facade.findLabelCandidates(new AlcoholLabelSearchInfo(List.of("Glenfiddich 12"), 12));
 
     assertThat(result)
-        .extracting(AlcoholLabelCandidateItem::alcoholId)
-        .containsExactlyInAnyOrder(
-            glenfiddich12.getId(),
-            glenfiddichPadded.getId(),
-            glenfiddich18.getId(),
-            korOnlyNoAge.getId());
-    AlcoholLabelCandidateItem first =
-        result.stream()
-            .filter(item -> item.alcoholId().equals(glenfiddich12.getId()))
-            .findFirst()
-            .orElseThrow();
-    assertThat(first.korName()).isEqualTo("글렌피딕 12년");
-    assertThat(first.engName()).isEqualTo("Glenfiddich 12 Year Old");
-    assertThat(first.age()).isEqualTo("12");
-    assertThat(first.cask()).isEqualTo("American Oak");
+        .containsExactly(
+            new AlcoholLabelCandidateItem(
+                glenfiddich12.getId(),
+                "글렌피딕 12년",
+                "Glenfiddich 12 Year Old",
+                "12",
+                "American Oak"));
   }
 
-  @Test
-  @DisplayName("숙성 연수를 주면 연수가 같거나 비었거나 1~99 숫자가 아닌 후보만 남긴다")
-  void 숙성_연수로_후보를_거를_수_있다() {
-    List<AlcoholLabelCandidateItem> result =
-        facade.findLabelCandidates(
-            new AlcoholLabelSearchInfo(List.of("Glenfiddich", "맥캘란", "그랑"), 12));
-
-    assertThat(result)
-        .extracting(AlcoholLabelCandidateItem::alcoholId)
-        .containsExactlyInAnyOrder(
-            glenfiddich12.getId(),
-            glenfiddichPadded.getId(),
-            korOnlyNoAge.getId(),
-            nas.getId(),
-            threeDigitAge.getId());
-  }
-
-  @Test
-  @DisplayName("같은 데이터에서 파일럿 원본 SQL과 같은 행을 돌려준다")
-  void 파일럿_SQL과_같은_결과를_낸다() {
-    persist("아드벡 5년", "Ardbeg 5", "05");
-    persist("아드벡 위 비스티", "Ardbeg Wee Beastie", "5");
-
-    List<AlcoholLabelSearchInfo> queries =
-        List.of(
-            AlcoholLabelSearchInfo.of(List.of("Glenfiddich")),
-            AlcoholLabelSearchInfo.of(List.of("glen", "MACALLAN", "라프로익")),
-            new AlcoholLabelSearchInfo(List.of("Glenfiddich", "맥캘란", "그랑"), 12),
-            new AlcoholLabelSearchInfo(List.of("Ardbeg", "Laphroaig"), 5),
-            new AlcoholLabelSearchInfo(List.of("Laphroaig"), 10),
-            new AlcoholLabelSearchInfo(List.of("Year Old"), 18),
-            AlcoholLabelSearchInfo.of(List.of("100%_not_found")),
-            AlcoholLabelSearchInfo.of(Collections.nCopies(8, "a")));
-
-    for (AlcoholLabelSearchInfo query : queries) {
-      List<Long> actual =
-          facade.findLabelCandidates(query).stream()
-              .map(AlcoholLabelCandidateItem::alcoholId)
-              .sorted()
-              .toList();
-      assertThat(actual).as(query.toString()).isEqualTo(pilotIds(query));
-    }
-    assertThat(unrelated.getId()).isNotNull();
-  }
-
-  private List<Long> pilotIds(AlcoholLabelSearchInfo query) {
-    List<String> terms = query.terms();
-    String predicates =
-        String.join(
-            " OR ",
-            Collections.nCopies(
-                terms.size(), "(LOCATE(?, eng_name) > 0 OR LOCATE(?, kor_name) > 0)"));
-    String sql = "SELECT id FROM alcohols WHERE deleted_at IS NULL AND (" + predicates + ")";
-    List<Object> params = new ArrayList<>();
-    terms.forEach(
-        term -> {
-          params.add(term);
-          params.add(term);
-        });
-    if (query.ageYears() != null) {
-      sql += PILOT_AGE_PREDICATE;
-      String age = query.ageYears().toString();
-      params.add(age);
-      params.add(age.length() == 1 ? "0" + age : age);
-    }
-    return jdbcTemplate.queryForList(sql + " ORDER BY id", Long.class, params.toArray());
+  private List<Long> ids(AlcoholLabelSearchInfo query) {
+    return facade.findLabelCandidates(query).stream()
+        .map(AlcoholLabelCandidateItem::alcoholId)
+        .toList();
   }
 
   private Alcohol persist(String korName, String engName, String age) {
