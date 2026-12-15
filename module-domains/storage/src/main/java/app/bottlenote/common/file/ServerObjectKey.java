@@ -1,7 +1,9 @@
 package app.bottlenote.common.file;
 
 import static app.bottlenote.common.file.exception.FileExceptionCode.INVALID_OBJECT_KEY;
+import static app.bottlenote.common.file.exception.FileExceptionCode.INVALID_ROOT_PATH;
 import static app.bottlenote.common.file.exception.FileExceptionCode.OBJECT_KEY_ROOT_PATH_MISMATCH;
+import static app.bottlenote.common.file.exception.FileExceptionCode.UNSUPPORTED_CONTENT_TYPE;
 
 import app.bottlenote.common.file.exception.FileException;
 import java.util.Objects;
@@ -35,8 +37,21 @@ public final class ServerObjectKey {
     this.value = value;
   }
 
-  /** 업로드할 객체의 새 key를 만든다. 검증을 마친 업로드 요청만 key를 만들도록 패키지 밖에 공개하지 않는다. */
+  /**
+   * 업로드할 객체의 새 key를 만든다. 검증을 마친 업로드 요청만 key를 만들도록 패키지 밖에 공개하지 않는다.
+   *
+   * <p>ValidatedUpload는 누구나 만들 수 있으므로 발급 시점에 경로와 확장자를 다시 검증한다.
+   *
+   * @throws FileException 경로가 정규화된 업무 경로가 아니면 INVALID_ROOT_PATH, 허용하지 않는 확장자면
+   *     UNSUPPORTED_CONTENT_TYPE
+   */
   static ServerObjectKey issue(String normalizedRootPath, String extension) {
+    if (!StorageObjectRules.validateRootPath(normalizedRootPath).equals(normalizedRootPath)) {
+      throw new FileException(INVALID_ROOT_PATH);
+    }
+    if (extension == null || !StorageObjectRules.ALLOWED_CONTENT_TYPES.containsValue(extension)) {
+      throw new FileException(UNSUPPORTED_CONTENT_TYPE);
+    }
     String key =
         StorageObjectRules.objectKey(
             SERVER_PREFIX + StorageObjectRules.PATH_DELIMITER + normalizedRootPath,
