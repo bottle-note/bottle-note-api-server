@@ -30,6 +30,7 @@ data class AdminVisionLabelItem(
 	@field:Schema(description = "빈티지 문구") val vintageText: String?
 ) {
 	companion object {
+		@JvmStatic
 		fun from(label: BottleLabel?): AdminVisionLabelItem? = label?.let {
 			AdminVisionLabelItem(
 				bottle = it.bottle(),
@@ -52,6 +53,7 @@ data class AdminVisionStageItem(
 	@field:Schema(description = "소요 시간(ms)") val elapsedMs: Long
 ) {
 	companion object {
+		@JvmStatic
 		fun from(record: StageRecord) = AdminVisionStageItem(record.stage(), record.outcome(), record.elapsedMs())
 	}
 }
