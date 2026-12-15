@@ -6,7 +6,6 @@ import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.StageRecord;
-import app.bottlenote.vision.domain.VisionAnalysis;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -17,7 +16,7 @@ import java.util.List;
  * @param photoFingerprint 업로드 원본 바이트의 SHA-256
  * @param photoObjectKey 다시 인코딩한 사진의 저장소 객체 key
  */
-public record VisionAnalysisDetail(
+public record VisionAnalysisDetailItem(
     Long id,
     String photoFingerprint,
     String photoObjectKey,
@@ -40,34 +39,9 @@ public record VisionAnalysisDetail(
     int elapsedMs,
     LocalDateTime createAt) {
 
-  public VisionAnalysisDetail {
+  public VisionAnalysisDetailItem {
     candidateAlcoholIds =
         candidateAlcoholIds == null ? List.of() : List.copyOf(candidateAlcoholIds);
     stages = stages == null ? List.of() : List.copyOf(stages);
-  }
-
-  public static VisionAnalysisDetail from(VisionAnalysis analysis) {
-    return new VisionAnalysisDetail(
-        analysis.getId(),
-        analysis.getPhotoFingerprint(),
-        analysis.getPhotoObjectKey(),
-        analysis.getPhotoBytes(),
-        analysis.getPhotoWidth(),
-        analysis.getPhotoHeight(),
-        analysis.getOutcome(),
-        analysis.getFailureStage(),
-        analysis.getFailureReason(),
-        analysis.getLabel(),
-        analysis.getMatchedAlcoholId(),
-        analysis.getCandidateAlcoholIds(),
-        analysis.getGateChoice(),
-        analysis.getGateConfidence(),
-        analysis.isLabelCacheHit(),
-        analysis.getStages(),
-        analysis.getModel(),
-        analysis.getInputTokens(),
-        analysis.getOutputTokens(),
-        analysis.getElapsedMs(),
-        analysis.getCreateAt());
   }
 }
