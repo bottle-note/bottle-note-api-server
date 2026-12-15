@@ -1,4 +1,4 @@
-package app.bottlenote.vision.presentation.docs
+package app.bottlenote.vision.controller.docs
 
 import app.bottlenote.global.dto.response.AdminResultResponse
 import app.bottlenote.vision.dto.response.AdminVisionAnalysisDetailResponse
@@ -9,6 +9,7 @@ import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.media.ArraySchema
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
+import io.swagger.v3.oas.annotations.media.SchemaProperty
 import io.swagger.v3.oas.annotations.responses.ApiResponse
 import io.swagger.v3.oas.annotations.tags.Tag
 
@@ -22,10 +23,20 @@ object AdminVisionApiDocs {
 
 	@Target(AnnotationTarget.FUNCTION)
 	@Retention(AnnotationRetention.RUNTIME)
+	@io.swagger.v3.oas.annotations.parameters.RequestBody(
+		required = true,
+		content = [
+			Content(
+				mediaType = "multipart/form-data",
+				schemaProperties = [SchemaProperty(name = "photo", schema = Schema(type = "string", format = "binary"))],
+				schema = Schema(type = "object", requiredProperties = ["photo"])
+			)
+		]
+	)
 	@Operation(
 		summary = "라벨 사진 한 장을 분석한다",
 		description = """
-			multipart의 photo part로 받은 사진 한 장에서 라벨을 읽고 보틀노트에 등록된 주류를 찾습니다.
+			multipart의 photo 필드에 담은 사진 한 장(파일은 정확히 한 개)에서 라벨을 읽고 보틀노트에 등록된 주류를 찾습니다.
 
 			분석을 끝낸 결과는 모두 200으로 응답하며 outcome으로 구분합니다.
 			MATCHED는 주류를 자동 확정했고(alcohol), CANDIDATES는 순위대로 후보를 남겼고(candidates),
@@ -37,6 +48,8 @@ object AdminVisionApiDocs {
 			모델 호출(LABEL_READER_NOT_CONFIGURED·LABEL_READER_UNAVAILABLE, 503, LABEL_READER_REJECTED·LABEL_OUTPUT_INVALID, 502),
 			저장(PHOTO_STORAGE_FAILED, 503, ANALYSIS_RECORD_FAILED, 500)입니다.
 
+			분석 기록은 모델 호출 실패처럼 전처리 뒤에 끝난 실패도 남으며, 목록과 상세에서 같은 실패 단계와 사유로 조회됩니다.
+
 			사진은 JPEG 또는 HEIC·HEIF이고 4MB 이하여야 합니다. 분석을 요청한 관리자는 인증 정보에서 정하며 요청으로 받지 않습니다.
 			""",
 		responses = [
@@ -47,18 +60,48 @@ object AdminVisionApiDocs {
 			),
 			ApiResponse(
 				responseCode = "400",
-				description = "photo part가 없거나 multipart 요청이 아닙니다(PHOTO_REQUIRED).",
+				description = "photo 필드에 사진이 한 장만 있어야 합니다. 사진이 없거나 비었거나 multipart 요청이 아니면 PHOTO_REQUIRED, 두 장 이상이면 PHOTO_SINGLE_REQUIRED입니다.",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			),
+			ApiResponse(
+				responseCode = "413",
+				description = "사진이 4MB를 넘거나(PHOTO_TOO_LARGE) 해상도가 한도를 넘었습니다(PHOTO_RESOLUTION_EXCEEDED).",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			),
+			ApiResponse(
+				responseCode = "415",
+				description = "JPEG, HEIC·HEIF가 아닙니다(PHOTO_UNSUPPORTED_FORMAT).",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			),
+			ApiResponse(
+				responseCode = "422",
+				description = "사진을 디코딩할 수 없습니다(PHOTO_DECODE_FAILED).",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			),
+			ApiResponse(
+				responseCode = "429",
+				description = "동시 실행 한도(ANALYSIS_CONCURRENCY_LIMIT_EXCEEDED)나 관리자별 호출 한도(ANALYSIS_CALL_LIMIT_EXCEEDED)를 넘었습니다.",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			),
+			ApiResponse(
+				responseCode = "502",
+				description = "모델이 요청을 거절했거나(LABEL_READER_REJECTED) 출력을 해석할 수 없습니다(LABEL_OUTPUT_INVALID).",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			),
+			ApiResponse(
+				responseCode = "503",
+				description = "모델이 설정되지 않았거나(LABEL_READER_NOT_CONFIGURED) 일시적으로 호출할 수 없거나(LABEL_READER_UNAVAILABLE) 사진을 저장하지 못했습니다(PHOTO_STORAGE_FAILED).",
 				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
 			)
 		]
 	)
-	annotation class Analyze
+	annotation class CreateAnalysis
 
 	@Target(AnnotationTarget.FUNCTION)
 	@Retention(AnnotationRetention.RUNTIME)
 	@Operation(
 		summary = "분석 기록 목록을 조회한다",
-		description = "최근 분석부터 page(0부터)와 size(1~100, 기본 20)로 나눠 조회합니다. 주류 이름은 현재 카탈로그 기준입니다.",
+		description = "최근 분석부터 page(0부터)와 size(1~100, 기본 20)로 나눠 조회합니다. page * size는 2147483647 이하여야 합니다. 주류 이름은 현재 카탈로그 기준이며 후보는 outcome이 CANDIDATES일 때만 채웁니다.",
 		responses = [
 			ApiResponse(
 				responseCode = "200",
@@ -67,7 +110,7 @@ object AdminVisionApiDocs {
 			)
 		]
 	)
-	annotation class ListAnalyses
+	annotation class SearchAnalyses
 
 	@Target(AnnotationTarget.FUNCTION)
 	@Retention(AnnotationRetention.RUNTIME)
@@ -96,6 +139,7 @@ object AdminVisionApiDocs {
 		description = """
 			분석 기록을 지우고 같은 사진을 쓰는 등록 요청이 없으면 사진 객체도 지웁니다.
 			등록 요청이 있으면 기록만 지우고 사진은 남깁니다.
+			객체 정리에 실패해도 분석 기록의 삭제는 확정됩니다. 남은 객체의 key는 서버 로그에 기록합니다.
 			""",
 		responses = [
 			ApiResponse(
@@ -153,7 +197,7 @@ object AdminVisionApiDocs {
 			)
 		]
 	)
-	annotation class ListRegistrations
+	annotation class SearchRegistrations
 
 	@Target(AnnotationTarget.FUNCTION)
 	@Retention(AnnotationRetention.RUNTIME)

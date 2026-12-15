@@ -6,8 +6,11 @@ import app.bottlenote.alcohols.fixture.AlcoholTestFactory
 import app.bottlenote.user.domain.AdminUser
 import app.bottlenote.user.fixture.UserTestFactory
 import app.bottlenote.vision.domain.NormalizedPhoto
+import app.bottlenote.vision.domain.VisionAnalysis
+import app.bottlenote.vision.domain.VisionAnalysisRepository
 import app.bottlenote.vision.fixture.InMemoryVisionPhotoStorage
 import app.bottlenote.vision.fixture.VisionTestPhotos
+import app.bottlenote.vision.repository.JpaVisionAnalysisRepository
 import app.external.decision.DecisionClient
 import app.external.decision.fixture.FakeDecisionClient
 import app.external.imagereading.dto.response.ImageReadingFailureType
@@ -24,6 +27,7 @@ import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Import
 import org.springframework.context.annotation.Primary
+import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.http.MediaType
 import org.springframework.jdbc.core.JdbcTemplate
@@ -54,6 +58,25 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 		@Bean
 		@Primary
 		fun inMemoryVisionPhotoStorage(): SwitchablePhotoStorage = SwitchablePhotoStorage()
+
+		@Bean
+		@Primary
+		fun switchableAnalysisRepository(delegate: JpaVisionAnalysisRepository): SwitchableAnalysisRepository = SwitchableAnalysisRepository(delegate)
+	}
+
+	// 실제 JPA 저장소에 위임하고, 켜면 저장만 실패시켜 HTTP 경로에서 기록 실패를 재현한다
+	class SwitchableAnalysisRepository(
+		private val delegate: VisionAnalysisRepository
+	) : VisionAnalysisRepository by delegate {
+		@Volatile
+		var failOnSave = false
+
+		override fun save(analysis: VisionAnalysis): VisionAnalysis {
+			if (failOnSave) {
+				throw DataAccessResourceFailureException("분석 기록 저장 실패를 주입했습니다")
+			}
+			return delegate.save(analysis)
+		}
 	}
 
 	// 컨텍스트를 공유하므로 저장 실패를 테스트 안에서 켜고 끌 수 있게 한다
@@ -71,6 +94,9 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 	private lateinit var photoStorage: SwitchablePhotoStorage
 
 	@Autowired
+	private lateinit var analysisRepository: SwitchableAnalysisRepository
+
+	@Autowired
 	private lateinit var alcoholTestFactory: AlcoholTestFactory
 
 	@Autowired
@@ -84,11 +110,14 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 
 	private lateinit var admin: AdminUser
 	private lateinit var accessToken: String
+	private var storedAtStart = 0
 
 	@BeforeEach
 	fun setUp() {
 		// 판독 캐시와 한도 카운터가 다른 테스트로 넘어가지 않게 지운다
 		photoStorage.storing = true
+		storedAtStart = photoStorage.count()
+		analysisRepository.failOnSave = false
 		redisTemplate.keys("bn:vision:*").takeIf { it.isNotEmpty() }?.let { redisTemplate.delete(it) }
 		imageReadingClient.clear()
 		admin = adminUserTestFactory.persistRootAdmin()
@@ -117,6 +146,48 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 			assertThat(data.path("stages").size()).isPositive()
 			assertThat(data.path("stages").map { it.path("stage").asText() }).contains("PREPROCESS", "LABEL_READING")
 			assertThat(data.path("stages").all { it.has("elapsedMs") }).isTrue()
+			assertThat(data.path("candidates").size()).isZero()
+		}
+
+		@Test
+		@DisplayName("확정한 분석은 POST와 목록, 상세가 같은 확정 주류를 담고 후보는 모두 비어 있다")
+		fun matchedIsConsistentAcrossReads() {
+			val alcohol = persistGlenAllachie()
+			imageReadingClient.willSucceed(GLENALLACHIE_LABEL)
+			val id = analysisId(analyze())
+
+			val list = json(mockMvcTester.get().uri("/v1/vision/analyses").header("Authorization", "Bearer $accessToken").exchange()).path("data").path(0)
+			val detail = json(mockMvcTester.get().uri("/v1/vision/analyses/$id").header("Authorization", "Bearer $accessToken").exchange()).path("data")
+
+			listOf(list, detail).forEach { read ->
+				assertThat(read.path("outcome").asText()).isEqualTo("MATCHED")
+				assertThat(read.path("alcohol").path("alcoholId").asLong()).isEqualTo(alcohol.id)
+				assertThat(read.path("candidates").size()).isZero()
+			}
+		}
+
+		@Test
+		@DisplayName("점수가 다른 두 후보는 점수 순서로 응답하고 POST와 목록, 상세의 후보 순서가 같다")
+		fun candidatesAreRankedAndConsistentAcrossReads() {
+			// id가 작은 주류의 점수가 더 낮다. 순서가 id 순이 아니라 점수 순임을 확인한다
+			val lowerScore = alcoholTestFactory.persistAlcohol(Alcohol.builder().korName("글렌알라키 셰리").engName("GlenAllachie Sherry"))
+			val higherScore = alcoholTestFactory.persistAlcohol(Alcohol.builder().korName("글렌알라키 8년 셰리").engName("GlenAllachie 8yo Sherry").age("8"))
+			imageReadingClient.willSucceed(GLENALLACHIE_LABEL)
+
+			val posted = analyze()
+
+			assertThat(posted).hasStatusOk()
+			val data = json(posted).path("data")
+			assertThat(data.path("outcome").asText()).isEqualTo("CANDIDATES")
+			val expected = listOf(higherScore.id, lowerScore.id)
+			assertThat(ids(data.path("candidates"))).isEqualTo(expected)
+			val id = data.path("analysisId").asLong()
+			val list = json(mockMvcTester.get().uri("/v1/vision/analyses").header("Authorization", "Bearer $accessToken").exchange()).path("data").path(0)
+			val detail = json(mockMvcTester.get().uri("/v1/vision/analyses/$id").header("Authorization", "Bearer $accessToken").exchange()).path("data")
+			assertThat(ids(list.path("candidates"))).isEqualTo(expected)
+			assertThat(ids(detail.path("candidates"))).isEqualTo(expected)
+			assertThat(list.path("alcohol").isNull).isTrue()
+			assertThat(detail.path("alcohol").isNull).isTrue()
 		}
 
 		@Test
@@ -311,6 +382,70 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 		}
 
 		@Test
+		@DisplayName("같은 photo 이름으로 두 장을 보내면 400 PHOTO_SINGLE_REQUIRED로 거절하고 모델 호출과 기록이 없다")
+		fun duplicatePhotoName() {
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+			val request = multipart("/v1/vision/analyses")
+				.file(MockMultipartFile("photo", "a.jpg", MediaType.IMAGE_JPEG_VALUE, VisionTestPhotos.jpeg(300, 200)))
+				.file(MockMultipartFile("photo", "b.jpg", MediaType.IMAGE_JPEG_VALUE, VisionTestPhotos.jpeg(310, 200)))
+				.header("Authorization", "Bearer $accessToken")
+
+			assertError(mockMvcTester.perform(request), 400, "PHOTO_SINGLE_REQUIRED")
+			assertNothingHappened()
+		}
+
+		@Test
+		@DisplayName("photo 말고 다른 이름의 파일을 더 보내면 400 PHOTO_SINGLE_REQUIRED로 거절하고 모델 호출과 기록이 없다")
+		fun extraFileWithOtherName() {
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+			val request = multipart("/v1/vision/analyses")
+				.file(MockMultipartFile("photo", "a.jpg", MediaType.IMAGE_JPEG_VALUE, VisionTestPhotos.jpeg(300, 200)))
+				.file(MockMultipartFile("other", "b.jpg", MediaType.IMAGE_JPEG_VALUE, VisionTestPhotos.jpeg(310, 200)))
+				.header("Authorization", "Bearer $accessToken")
+
+			assertError(mockMvcTester.perform(request), 400, "PHOTO_SINGLE_REQUIRED")
+			assertNothingHappened()
+		}
+
+		@Test
+		@DisplayName("photo 파일이 비어 있으면 400 PHOTO_REQUIRED로 거절하고 모델 호출과 기록이 없다")
+		fun emptyPhoto() {
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+
+			assertError(analyze(ByteArray(0)), 400, "PHOTO_REQUIRED")
+			assertNothingHappened()
+		}
+
+		@Test
+		@DisplayName("분석 기록을 저장하지 못하면 500 ANALYSIS_RECORD_FAILED로 응답하고 사진 객체를 남기지 않는다")
+		fun recordFailed() {
+			analysisRepository.failOnSave = true
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+			val storedBefore = photoStorage.count()
+
+			assertError(analyze(), 500, "ANALYSIS_RECORD_FAILED")
+			assertThat(count("vision_analyses")).isZero()
+			assertThat(photoStorage.count()).isEqualTo(storedBefore)
+		}
+
+		@Test
+		@DisplayName("모델 호출이 실패해도 기록은 남고 목록과 상세가 같은 실패 단계와 사유를 보여 준다")
+		fun failedAnalysisIsReadableWithSameReason() {
+			imageReadingClient.willFail(ImageReadingFailureType.TIMEOUT)
+
+			assertError(analyze(), 503, "LABEL_READER_UNAVAILABLE")
+
+			val list = json(mockMvcTester.get().uri("/v1/vision/analyses").header("Authorization", "Bearer $accessToken").exchange()).path("data").path(0)
+			val id = list.path("id").asLong()
+			val detail = json(mockMvcTester.get().uri("/v1/vision/analyses/$id").header("Authorization", "Bearer $accessToken").exchange()).path("data")
+			listOf(list, detail).forEach { read ->
+				assertThat(read.path("outcome").asText()).isEqualTo("FAILED")
+				assertThat(read.path("failureStage").asText()).isEqualTo("LABEL_READING")
+				assertThat(read.path("failureReason").asText()).isEqualTo("READER_UNAVAILABLE")
+			}
+		}
+
+		@Test
 		@DisplayName("photo part가 없으면 400 PHOTO_REQUIRED로 거절한다")
 		fun missingPhotoPart() {
 			val result = mockMvcTester.perform(
@@ -370,8 +505,22 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 			val result = mockMvcTester.get().uri("/v1/vision/analyses").param("size", "101")
 				.header("Authorization", "Bearer $accessToken").exchange()
 
-			assertThat(result).hasStatus(400)
-			assertThat(json(result).path("success").asBoolean()).isFalse()
+			assertError(result, 400, INVALID_REQUEST)
+		}
+
+		@Test
+		@DisplayName("page * size가 Int 범위를 넘으면 두 목록 모두 400으로 거절하고 바로 앞 경계는 빈 페이지를 200으로 응답한다")
+		fun listPageOffsetBoundary() {
+			listOf("/v1/vision/analyses", "/v1/vision/registration-requests").forEach { uri ->
+				val within = mockMvcTester.get().uri(uri).param("page", "21474836").param("size", "100")
+					.header("Authorization", "Bearer $accessToken").exchange()
+				val over = mockMvcTester.get().uri(uri).param("page", "21474837").param("size", "100")
+					.header("Authorization", "Bearer $accessToken").exchange()
+
+				assertThat(within).describedAs(uri).hasStatusOk()
+				assertThat(json(within).path("data").size()).describedAs(uri).isZero()
+				assertError(over, 400, INVALID_REQUEST)
+			}
 		}
 
 		@Test
@@ -498,8 +647,7 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 		fun createWithoutAnalysisId() {
 			val result = postAs(accessToken, "/v1/vision/registration-requests", emptyMap<String, Any>())
 
-			assertThat(result).hasStatus(400)
-			assertThat(json(result).path("success").asBoolean()).isFalse()
+			assertError(result, 400, INVALID_REQUEST)
 		}
 
 		@Test
@@ -521,6 +669,15 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 			assertThat(json(list).path("meta").path("totalElements").asLong()).isEqualTo(2)
 			assertThat(detail).hasStatusOk()
 			assertThat(json(detail).path("data").path("id").asLong()).isEqualTo(ids[0])
+		}
+
+		@Test
+		@DisplayName("등록 요청 목록의 페이지 크기가 범위를 벗어나면 400으로 거절한다")
+		fun listRejectsInvalidSize() {
+			val result = mockMvcTester.get().uri("/v1/vision/registration-requests").param("size", "0")
+				.header("Authorization", "Bearer $accessToken").exchange()
+
+			assertError(result, 400, INVALID_REQUEST)
 		}
 
 		@Test
@@ -594,6 +751,16 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 		Alcohol.builder().korName("글렌알라키 8년").engName("GlenAllachie 8yo").age("8")
 	)
 
+	private fun ids(candidates: JsonNode): List<Long> = candidates.map { it.path("alcoholId").asLong() }
+
+	// 거절한 요청은 모델을 부르지 않고 기록, 사진 객체, 관리자 호출 건수를 남기지 않는다
+	private fun assertNothingHappened() {
+		assertThat(imageReadingClient.callCount()).isZero()
+		assertThat(count("vision_analyses")).isZero()
+		assertThat(photoStorage.count()).isEqualTo(storedAtStart)
+		assertThat(redisTemplate.keys("bn:vision:{admission}:admin:*")).isEmpty()
+	}
+
 	private fun json(result: MvcTestResult): JsonNode = mapper.readTree(result.response.contentAsString)
 
 	private fun analysisId(result: MvcTestResult): Long {
@@ -613,6 +780,7 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 
 	companion object {
 		private const val GLENALLACHIE_LABEL = """{"bottle":true,"labelLegible":true,"englishName":"GlenAllachie 8yo","koreanName":"글렌알라키 8년","visibleText":"AGED 8 YEARS","caskText":"","editionText":"","vintageText":""}"""
+		private const val INVALID_REQUEST = "INVALID_REQUEST_VALUE"
 		private const val UNKNOWN_LABEL = """{"bottle":true,"labelLegible":true,"englishName":"Unknown Malt","koreanName":"","visibleText":"","caskText":"","editionText":"","vintageText":""}"""
 	}
 }

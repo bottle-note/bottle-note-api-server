@@ -1,6 +1,7 @@
 package app.bottlenote.vision.dto.request
 
 import io.swagger.v3.oas.annotations.media.Schema
+import jakarta.validation.constraints.AssertTrue
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import jakarta.validation.constraints.NotNull
@@ -21,4 +22,10 @@ data class AdminVisionPageRequest(
 	@field:Max(100)
 	@field:Schema(description = "페이지 크기", defaultValue = "20")
 	val size: Int = 20
-)
+) {
+	// 조회 시작 위치(page * size)가 Int 범위를 넘으면 Spring Data가 조회 전에 예외를 던져 500이 된다
+	@get:AssertTrue(message = "page * size가 2147483647을 넘을 수 없습니다.")
+	@get:Schema(hidden = true)
+	val isOffsetWithinRange: Boolean
+		get() = page.toLong() * size <= Int.MAX_VALUE
+}

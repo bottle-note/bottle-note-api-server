@@ -31,7 +31,7 @@ object AdminApi {
 	const val STATISTICS_PACKAGE = "app.bottlenote.statistics.presentation"
 	const val HELP_PACKAGE = "app.bottlenote.support.help.presentation"
 	const val USER_PACKAGE = "app.bottlenote.user.presentation"
-	const val VISION_PACKAGE = "app.bottlenote.vision.presentation"
+	const val VISION_PACKAGE = "app.bottlenote.vision.controller"
 
 	val CONTROLLER_PACKAGES: List<String> = listOf(
 		ACCESS_CONTROL_PACKAGE,

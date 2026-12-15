@@ -103,8 +103,10 @@ class AdminApiBoundaryTest {
     RestControllerAdvice advice =
         AdminAlcoholExcelExceptionHandler.class.getAnnotation(RestControllerAdvice.class);
 
-    assertThat(Set.of(advice.basePackages()))
-        .isEqualTo(Set.copyOf(AdminApi.INSTANCE.getCONTROLLER_PACKAGES()));
+    // 사진 분석 업로드 예외는 vision 컨트롤러 패키지가 소유하므로 엑셀 advice는 그 패키지를 맡지 않는다
+    Set<String> excelPackages = new java.util.HashSet<>(AdminApi.INSTANCE.getCONTROLLER_PACKAGES());
+    excelPackages.remove(AdminApi.VISION_PACKAGE);
+    assertThat(Set.of(advice.basePackages())).isEqualTo(excelPackages);
     assertThat(advice.assignableTypes()).isEmpty();
     assertThat(advice.annotations()).isEmpty();
   }
@@ -240,7 +242,10 @@ class AdminApiBoundaryTest {
 
   private static AdminMultipartFailureResolver resolver() {
     return new AdminMultipartFailureResolver(
-        new AdminAlcoholExcelExceptionHandler(), new MappingJackson2HttpMessageConverter());
+        new AdminAlcoholExcelExceptionHandler(),
+        new MappingJackson2HttpMessageConverter(),
+        java.util.List.of(
+            new app.bottlenote.vision.controller.AdminVisionUploadFailureTranslator()));
   }
 
   private static MockHttpServletRequest errorDispatch(String originalUri) {
