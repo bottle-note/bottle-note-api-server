@@ -2,6 +2,7 @@ package app.bottlenote.common.file.fixture;
 
 import app.bottlenote.common.file.service.ImageUploadService;
 import app.bottlenote.common.file.service.ResourceCommandService;
+import app.bottlenote.common.file.service.S3ServerFileDeleter;
 import app.bottlenote.common.file.service.S3ServerFileUploader;
 import app.bottlenote.operation.utils.TestContainersConfig;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,5 +29,11 @@ public class StorageTestConfig {
   S3ServerFileUploader serverFileUploader(
       S3Client s3Client, @Value("${amazon.aws.cloudFrontUrl}") String cloudFrontUrl) {
     return new S3ServerFileUploader(s3Client, TestContainersConfig.getTestBucket(), cloudFrontUrl);
+  }
+
+  @Bean("testServerFileDeleter")
+  @Primary
+  S3ServerFileDeleter serverFileDeleter(S3Client s3Client) {
+    return new S3ServerFileDeleter(s3Client, TestContainersConfig.getTestBucket());
   }
 }
