@@ -223,9 +223,12 @@ class RedisVisionStoreIntegrationTest {
         strings = {
           "null",
           "{\"model\":\"m\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1}}",
-          "{\"label\":{\"englishName\":\"A\",\"koreanName\":\"\",\"visibleText\":\"\"},\"model\":\"m\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1}}"
+          "{\"label\":{\"englishName\":\"A\",\"koreanName\":\"\",\"visibleText\":\"\"},\"model\":\"m\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1}}",
+          "{\"label\":{\"bottle\":0,\"labelLegible\":1,\"englishName\":\"A\",\"koreanName\":\"\",\"visibleText\":\"\"},\"model\":\"m\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1}}",
+          "{\"label\":{\"bottle\":true,\"labelLegible\":true,\"englishName\":7,\"koreanName\":\"\",\"visibleText\":\"\"},\"model\":\"m\",\"usage\":{\"inputTokens\":1,\"outputTokens\":1}}",
+          "{\"label\":{\"bottle\":true,\"labelLegible\":true,\"englishName\":\"A\",\"koreanName\":\"\",\"visibleText\":\"\"},\"model\":\"m\"}"
         })
-    @DisplayName("JSON null이나 필수 값이 빠진 판독은 없는 것으로 본다")
+    @DisplayName("JSON null, 필수 값 누락, 타입이 틀린 판독은 판독 어댑터와 같은 검사로 걸러 없는 것으로 본다")
     void 불완전한_캐시는_미스다(String value) {
       redisTemplate
           .opsForValue()

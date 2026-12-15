@@ -18,7 +18,8 @@ public class FakeLabelReader implements LabelReader {
   private final List<InputImage> photos = new ArrayList<>();
   private String model = MODEL;
   private LabelReading reading =
-      new LabelReading.Failed(VisionFailureReason.READER_NOT_CONFIGURED, "판독 결과를 정하지 않았습니다");
+      LabelReading.Failed.withoutResponse(
+          VisionFailureReason.READER_NOT_CONFIGURED, "판독 결과를 정하지 않았습니다");
 
   @Override
   public LabelReading read(InputImage photo) {
@@ -50,7 +51,14 @@ public class FakeLabelReader implements LabelReader {
   }
 
   public void fails(VisionFailureReason reason) {
-    this.reading = new LabelReading.Failed(reason, reason.name());
+    this.reading = LabelReading.Failed.withoutResponse(reason, reason.name());
+  }
+
+  /** 공급자는 응답했지만 출력을 받아들이지 않은 실패를 돌려준다. */
+  public void rejectsOutput() {
+    this.reading =
+        new LabelReading.Failed(
+            VisionFailureReason.INVALID_LABEL_OUTPUT, "형식 오류를 주입했습니다", MODEL, USAGE);
   }
 
   public List<InputImage> photos() {
