@@ -1,7 +1,5 @@
 package app.external.imagereading.dto.response;
 
-import java.util.Optional;
-
 /** 이미지 판독 결과. 호출 측이 성공과 실패를 모두 명시적으로 처리하도록 sealed로 둔다. */
 public sealed interface ImageReadingResult {
 
@@ -24,10 +22,6 @@ public sealed interface ImageReadingResult {
 
     public static Failure of(ImageReadingFailureType type, String message) {
       return new Failure(type, null, null, message);
-    }
-
-    public Optional<Integer> status() {
-      return Optional.ofNullable(httpStatus);
     }
 
     public boolean retryable() {
