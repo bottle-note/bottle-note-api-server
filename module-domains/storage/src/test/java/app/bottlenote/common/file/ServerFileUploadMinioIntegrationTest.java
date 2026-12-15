@@ -7,11 +7,13 @@ import app.bottlenote.common.file.dto.request.ServerUploadRequest;
 import app.bottlenote.common.file.dto.response.ServerUploadItem;
 import app.bottlenote.common.file.exception.FileException;
 import app.bottlenote.common.file.exception.FileExceptionCode;
+import app.bottlenote.common.file.service.ImageUploadService;
 import app.bottlenote.common.file.service.S3ServerFileDeleter;
 import app.bottlenote.common.file.service.S3ServerFileUploader;
 import java.net.URI;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -26,6 +28,8 @@ import org.testcontainers.utility.DockerImageName;
 import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
 import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.ResponseBytes;
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.S3Configuration;
@@ -34,6 +38,7 @@ import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 
 @Tag("integration")
 @Testcontainers
@@ -53,6 +58,10 @@ class ServerFileUploadMinioIntegrationTest {
                   .asCompatibleSubstituteFor("minio/minio"))
           .withUserName(MINIO_ACCESS_KEY)
           .withPassword(MINIO_SECRET_KEY);
+
+  // presigned 발급의 key 생성만 쓰므로 저장소 의존은 넣지 않는다
+  private static final PreSignUrlProvider PRESIGNED =
+      new ImageUploadService(null, null, TEST_BUCKET, CLOUD_FRONT_URL);
 
   private static S3Client s3Client;
   private ServerFileUploader uploader;
@@ -85,53 +94,108 @@ class ServerFileUploadMinioIntegrationTest {
     deleter = new S3ServerFileDeleter(s3Client, TEST_BUCKET);
   }
 
+  private ServerUploadItem upload(String rootPath) {
+    return uploader.upload(new ServerUploadRequest(JPEG, "image/jpeg", rootPath));
+  }
+
+  // presigned URL로 올라온 객체를 흉내 내려고 key를 지정해 직접 넣는다
+  private static void putObject(String key) {
+    s3Client.putObject(
+        PutObjectRequest.builder().bucket(TEST_BUCKET).key(key).contentType("image/jpeg").build(),
+        RequestBody.fromBytes(JPEG));
+  }
+
+  private static boolean exists(String key) {
+    try {
+      s3Client.headObject(HeadObjectRequest.builder().bucket(TEST_BUCKET).key(key).build());
+      return true;
+    } catch (NoSuchKeyException e) {
+      return false;
+    }
+  }
+
   @Nested
   @DisplayName("삭제")
   class DeleteCase {
 
     @Test
-    @DisplayName("서버가 올린 객체를 key로 지우면 저장소에서 사라진다")
+    @DisplayName("서버가 올린 객체를 같은 업무 경로로 되살린 key로 지우면 저장소에서 사라진다")
     void 서버가_올린_객체를_지울_수_있다() {
-      String key = uploader.upload(new ServerUploadRequest(JPEG, "image/jpeg", "vision")).key();
+      String key = upload("vision").key().value();
 
-      deleter.delete(key);
+      deleter.delete(ServerObjectKey.restore("vision", key));
 
-      assertThatThrownBy(
-              () ->
-                  s3Client.headObject(
-                      HeadObjectRequest.builder().bucket(TEST_BUCKET).key(key).build()))
-          .isInstanceOf(NoSuchKeyException.class);
+      assertThat(exists(key)).isFalse();
     }
 
     @Test
     @DisplayName("이미 없는 객체를 지워도 성공으로 본다")
     void 없는_객체를_지워도_성공한다() {
-      String key = uploader.upload(new ServerUploadRequest(JPEG, "image/jpeg", "vision")).key();
+      ServerObjectKey key = upload("vision").key();
       deleter.delete(key);
 
       deleter.delete(key);
     }
 
     @Test
-    @DisplayName("서버 업로드 형식이 아닌 key는 저장소를 호출하지 않고 INVALID_OBJECT_KEY 예외를 던진다")
-    void 형식이_다른_key를_거부한다() {
-      assertThatThrownBy(() -> deleter.delete("review/profile.jpg"))
-          .isInstanceOfSatisfying(
-              FileException.class,
-              e ->
-                  assertThat(e.getExceptionCode()).isEqualTo(FileExceptionCode.INVALID_OBJECT_KEY));
+    @DisplayName("구형 presigned 형식의 객체는 INVALID_OBJECT_KEY로 거부하고 원본을 남긴다")
+    void 구형_presigned_객체를_지우지_않는다() {
+      String key = "1-vision/20240601/" + UUID.randomUUID() + ".jpg";
+      putObject(key);
+
+      assertDeleteRejected("vision", key, FileExceptionCode.INVALID_OBJECT_KEY);
+      assertThat(exists(key)).isTrue();
     }
 
     @Test
-    @DisplayName("버킷이 없어 저장소가 거부하면 DELETE_FAILED 예외를 던진다")
+    @DisplayName("현행 presigned 형식의 객체는 INVALID_OBJECT_KEY로 거부하고 원본을 남긴다")
+    void 현행_presigned_객체를_지우지_않는다() {
+      String key = PRESIGNED.getImageKey("server/vision", 1L, "image/jpeg");
+      putObject(key);
+
+      assertDeleteRejected("server/vision", key, FileExceptionCode.INVALID_OBJECT_KEY);
+      assertDeleteRejected("vision", key, FileExceptionCode.INVALID_OBJECT_KEY);
+      assertThat(exists(key)).isTrue();
+    }
+
+    @Test
+    @DisplayName("다른 업무 경로로 서버가 올린 객체는 OBJECT_KEY_ROOT_PATH_MISMATCH로 거부하고 원본을 남긴다")
+    void 다른_업무_경로의_객체를_지우지_않는다() {
+      String key = upload("review").key().value();
+
+      assertDeleteRejected("vision", key, FileExceptionCode.OBJECT_KEY_ROOT_PATH_MISMATCH);
+      assertThat(exists(key)).isTrue();
+    }
+
+    @Test
+    @DisplayName("형식이 깨진 key의 객체는 INVALID_OBJECT_KEY로 거부하고 원본을 남긴다")
+    void 형식이_깨진_객체를_지우지_않는다() {
+      String key = "server/vision/20261215/profile.jpg";
+      putObject(key);
+
+      assertDeleteRejected("vision", key, FileExceptionCode.INVALID_OBJECT_KEY);
+      assertThat(exists(key)).isTrue();
+    }
+
+    @Test
+    @DisplayName("버킷이 없어 저장소가 거부하면 SDK 예외를 원인으로 담은 DELETE_FAILED 예외를 던진다")
     void 저장소_오류를_삭제_실패로_변환한다() {
-      String key = uploader.upload(new ServerUploadRequest(JPEG, "image/jpeg", "vision")).key();
+      ServerObjectKey key = upload("vision").key();
       ServerFileDeleter missingBucket = new S3ServerFileDeleter(s3Client, "missing-bucket");
 
       assertThatThrownBy(() -> missingBucket.delete(key))
           .isInstanceOfSatisfying(
               FileException.class,
-              e -> assertThat(e.getExceptionCode()).isEqualTo(FileExceptionCode.DELETE_FAILED));
+              e -> {
+                assertThat(e.getExceptionCode()).isEqualTo(FileExceptionCode.DELETE_FAILED);
+                assertThat(e.getCause()).isInstanceOf(SdkException.class);
+              });
+    }
+
+    private void assertDeleteRejected(String rootPath, String key, FileExceptionCode code) {
+      assertThatThrownBy(() -> deleter.delete(ServerObjectKey.restore(rootPath, key)))
+          .isInstanceOfSatisfying(
+              FileException.class, e -> assertThat(e.getExceptionCode()).isEqualTo(code));
     }
   }
 
@@ -146,12 +210,15 @@ class ServerFileUploadMinioIntegrationTest {
           uploader.upload(new ServerUploadRequest(JPEG, "image/jpeg", "/vision/analysis/"));
 
       String today = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-      assertThat(item.key()).startsWith("vision/analysis/" + today + "/").endsWith(".jpg");
-      assertThat(item.viewUrl()).isEqualTo("https://cdn.example.com/" + item.key());
+      assertThat(item.key().value())
+          .startsWith("server/vision/analysis/" + today + "/")
+          .endsWith(".jpg");
+      assertThat(item.key().rootPath()).isEqualTo("vision/analysis");
+      assertThat(item.viewUrl()).isEqualTo("https://cdn.example.com/" + item.key().value());
 
       ResponseBytes<GetObjectResponse> stored =
           s3Client.getObjectAsBytes(
-              GetObjectRequest.builder().bucket(TEST_BUCKET).key(item.key()).build());
+              GetObjectRequest.builder().bucket(TEST_BUCKET).key(item.key().value()).build());
       assertThat(stored.asByteArray()).isEqualTo(JPEG);
       assertThat(stored.response().contentType()).isEqualTo("image/jpeg");
     }
@@ -194,7 +261,7 @@ class ServerFileUploadMinioIntegrationTest {
     }
 
     @Test
-    @DisplayName("버킷이 없어 저장소가 거부하면 UPLOAD_FAILED 예외를 던진다")
+    @DisplayName("버킷이 없어 저장소가 거부하면 SDK 예외를 원인으로 담은 UPLOAD_FAILED 예외를 던진다")
     void 저장소_오류를_업로드_실패로_변환한다() {
       ServerFileUploader missingBucket =
           new S3ServerFileUploader(s3Client, "missing-bucket", CLOUD_FRONT_URL);
@@ -203,7 +270,10 @@ class ServerFileUploadMinioIntegrationTest {
               () -> missingBucket.upload(new ServerUploadRequest(JPEG, "image/jpeg", "vision")))
           .isInstanceOfSatisfying(
               FileException.class,
-              e -> assertThat(e.getExceptionCode()).isEqualTo(FileExceptionCode.UPLOAD_FAILED));
+              e -> {
+                assertThat(e.getExceptionCode()).isEqualTo(FileExceptionCode.UPLOAD_FAILED);
+                assertThat(e.getCause()).isInstanceOf(SdkException.class);
+              });
     }
 
     private void assertCode(ServerUploadRequest request, FileExceptionCode code) {

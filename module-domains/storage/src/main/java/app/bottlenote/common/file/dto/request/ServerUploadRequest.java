@@ -5,7 +5,7 @@ package app.bottlenote.common.file.dto.request;
  *
  * @param content 저장할 바이트
  * @param contentType 저장할 파일의 Content-Type. 확장자를 이 값으로 정한다
- * @param rootPath 저장 경로. 실제 key는 {rootPath}/{yyyyMMdd}/{uuid}.{확장자}다
+ * @param rootPath 업무 경로. 실제 key는 server/{rootPath}/{yyyyMMdd}/{uuid}.{확장자}다
  */
 public record ServerUploadRequest(byte[] content, String contentType, String rootPath) {
 

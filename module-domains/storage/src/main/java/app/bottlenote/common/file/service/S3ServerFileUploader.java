@@ -4,6 +4,7 @@ import static app.bottlenote.common.file.exception.FileExceptionCode.UPLOAD_FAIL
 
 import app.bottlenote.common.annotation.ThirdPartyService;
 import app.bottlenote.common.file.ServerFileUploader;
+import app.bottlenote.common.file.ServerObjectKey;
 import app.bottlenote.common.file.ServerUploadPolicy;
 import app.bottlenote.common.file.ServerUploadPolicy.ValidatedUpload;
 import app.bottlenote.common.file.StorageObjectRules;
@@ -36,25 +37,22 @@ public class S3ServerFileUploader implements ServerFileUploader {
   @Override
   public ServerUploadItem upload(ServerUploadRequest request) {
     ValidatedUpload upload = ServerUploadPolicy.validate(request);
-    String key = upload.newKey();
+    ServerObjectKey key = upload.newKey();
 
     try {
       s3Client.putObject(
           PutObjectRequest.builder()
               .bucket(bucketName)
-              .key(key)
+              .key(key.value())
               .contentType(upload.contentType())
               .contentLength((long) request.size())
               .build(),
           RequestBody.fromBytes(request.content()));
     } catch (SdkException e) {
       log.warn(
-          "[ServerUpload] S3 업로드 실패 bucket={}, key={}, message={}",
-          bucketName,
-          key,
-          e.getMessage());
-      throw new FileException(UPLOAD_FAILED);
+          "[ServerUpload] S3 업로드 실패 rootPath={}, failure={}", key.rootPath(), S3FailureType.of(e));
+      throw new FileException(UPLOAD_FAILED, e);
     }
-    return new ServerUploadItem(key, StorageObjectRules.viewUrl(cloudFrontUrl, key));
+    return new ServerUploadItem(key, StorageObjectRules.viewUrl(cloudFrontUrl, key.value()));
   }
 }
