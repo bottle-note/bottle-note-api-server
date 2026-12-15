@@ -85,14 +85,14 @@ class RedisVisionStoreIntegrationTest {
     }
 
     @Test
-    @DisplayName("실행 중인 분석은 임대 시간이 지나도 자리를 연장해 다른 분석을 거절하고 반납하면 자리가 풀린다")
+    @DisplayName("실행 중인 분석은 임대 시간 1초가 지나도 자리를 연장해 다른 분석을 거절하고 반납하면 자리가 풀린다")
     void 실행_중인_자리는_연장된다() {
-      RedisAnalysisAdmission store = admission(1, Duration.ofMillis(300), 100);
+      RedisAnalysisAdmission store = admission(1, Duration.ofSeconds(1), 100);
       Admission running = store.admit(1L);
 
       await()
-          .during(Duration.ofMillis(1000))
-          .atMost(Duration.ofSeconds(3))
+          .during(Duration.ofMillis(2500))
+          .atMost(Duration.ofSeconds(5))
           .pollInterval(Duration.ofMillis(100))
           .until(() -> store.admit(2L) instanceof Admission.Rejected);
       store.release((Admission.Granted) running);
@@ -103,8 +103,8 @@ class RedisVisionStoreIntegrationTest {
     @Test
     @DisplayName("자리를 잡은 Pod가 연장을 멈춘 채 사라지면 임대 시간이 지나 자리가 풀린다")
     void 사라진_Pod의_자리는_임대_시간이_지나면_풀린다() {
-      RedisAnalysisAdmission lost = admission(1, Duration.ofMillis(300), 100);
-      RedisAnalysisAdmission other = admission(1, Duration.ofMillis(300), 100);
+      RedisAnalysisAdmission lost = admission(1, Duration.ofSeconds(1), 100);
+      RedisAnalysisAdmission other = admission(1, Duration.ofSeconds(1), 100);
       lost.admit(1L);
       Admission blocked = other.admit(2L);
 
@@ -113,9 +113,31 @@ class RedisVisionStoreIntegrationTest {
       assertThat(blocked)
           .isEqualTo(new Admission.Rejected(VisionFailureReason.CONCURRENCY_LIMIT_EXCEEDED));
       await()
-          .atMost(Duration.ofSeconds(3))
+          .atMost(Duration.ofSeconds(5))
           .pollInterval(Duration.ofMillis(50))
           .until(() -> other.admit(2L) instanceof Admission.Granted);
+    }
+
+    @Test
+    @DisplayName("임대 시간이 짧은 Pod가 자리를 반납해도 공유 키는 남은 긴 임대가 끝날 때까지 만료되지 않는다")
+    void 짧은_임대의_반납이_긴_임대를_지우지_않는다() {
+      RedisAnalysisAdmission longLease = admission(2, Duration.ofSeconds(30), 100);
+      RedisAnalysisAdmission shortLease = admission(2, Duration.ofSeconds(1), 100);
+      longLease.admit(1L);
+      Admission brief = shortLease.admit(2L);
+      shortLease.release((Admission.Granted) brief);
+
+      await()
+          .during(Duration.ofMillis(1500))
+          .atMost(Duration.ofSeconds(4))
+          .pollInterval(Duration.ofMillis(100))
+          .until(() -> Boolean.TRUE.equals(redisTemplate.hasKey("bn:vision:{admission}:slots")));
+
+      assertThat(redisTemplate.getExpire("bn:vision:{admission}:slots", TimeUnit.MILLISECONDS))
+          .isGreaterThan(Duration.ofSeconds(20).toMillis());
+      assertThat(shortLease.admit(3L)).isInstanceOf(Admission.Granted.class);
+      assertThat(shortLease.admit(4L))
+          .isEqualTo(new Admission.Rejected(VisionFailureReason.CONCURRENCY_LIMIT_EXCEEDED));
     }
 
     @Test

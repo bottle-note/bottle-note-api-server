@@ -42,6 +42,7 @@ public class RedisAnalysisAdmission implements AnalysisAdmission, DisposableBean
       local time = redis.call('TIME')
       local now = tonumber(time[1]) * 1000 + math.floor(tonumber(time[2]) / 1000)
       """;
+  // 공유 키의 만료는 가장 늦게 끝나는 토큰에 맞춘다. 임대 시간이 다른 Pod가 키를 먼저 만료시키지 않게 한다
 
   private static final DefaultRedisScript<Long> ADMIT =
       new DefaultRedisScript<>(
@@ -52,7 +53,7 @@ public class RedisAnalysisAdmission implements AnalysisAdmission, DisposableBean
               if tonumber(redis.call('GET', KEYS[2]) or '0') >= tonumber(ARGV[3]) then return 2 end
               if redis.call('INCR', KEYS[2]) == 1 then redis.call('PEXPIRE', KEYS[2], ARGV[4]) end
               redis.call('ZADD', KEYS[1], now + tonumber(ARGV[1]), ARGV[5])
-              redis.call('PEXPIRE', KEYS[1], ARGV[1])
+              redis.call('PEXPIREAT', KEYS[1], redis.call('ZRANGE', KEYS[1], -1, -1, 'WITHSCORES')[2])
               return 0
               """,
           Long.class);
@@ -64,7 +65,7 @@ public class RedisAnalysisAdmission implements AnalysisAdmission, DisposableBean
               local expiresAt = redis.call('ZSCORE', KEYS[1], ARGV[2])
               if not expiresAt or tonumber(expiresAt) <= now then return 0 end
               redis.call('ZADD', KEYS[1], 'XX', now + tonumber(ARGV[1]), ARGV[2])
-              redis.call('PEXPIRE', KEYS[1], ARGV[1])
+              redis.call('PEXPIREAT', KEYS[1], redis.call('ZRANGE', KEYS[1], -1, -1, 'WITHSCORES')[2])
               return 1
               """,
           Long.class);
