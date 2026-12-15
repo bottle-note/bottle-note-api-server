@@ -5,18 +5,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import app.bottlenote.vision.constant.PhotoGateChoice;
 import app.bottlenote.vision.domain.ModelUsage;
 import app.bottlenote.vision.domain.PhotoGateVerdict;
-import app.bottlenote.vision.fixture.FakeDecisionClient;
 import app.external.decision.dto.request.DecisionQuestion;
 import app.external.decision.dto.request.DecisionRequest;
 import app.external.decision.dto.response.DecisionAnswer;
 import app.external.decision.dto.response.DecisionFailureType;
 import app.external.decision.dto.response.DecisionResult;
 import app.external.decision.dto.response.DecisionUsage;
+import app.external.decision.fixture.FakeDecisionClient;
 import app.external.media.InputImage;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.core.io.ClassPathResource;
 
 @Tag("unit")
@@ -66,6 +68,27 @@ class DecisionPhotoGateTest {
 
     assertThat(unknown).isInstanceOf(PhotoGateVerdict.Unavailable.class);
     assertThat(missing).isInstanceOf(PhotoGateVerdict.Unavailable.class);
+  }
+
+  @ParameterizedTest(name = "확률 {0}")
+  @ValueSource(doubles = {1.5, -0.1, Double.NaN, Double.POSITIVE_INFINITY})
+  @DisplayName("고른 선택지의 확률이 유한한 0 이상 1 이하가 아니면 판정 불가로 돌려준다")
+  void 범위를_벗어난_확률은_판정_불가다(double probability) {
+    client.willReturn(success("NO_BOTTLE", Map.of("NO_BOTTLE", probability)));
+
+    assertThat(gate.judge(PHOTO))
+        .isEqualTo(new PhotoGateVerdict.Unavailable("INVALID_ANSWER", new ModelUsage(40, 2)));
+  }
+
+  @Test
+  @DisplayName("결과를 정하지 않은 결정 모델은 NOT_CONFIGURED로 판정 불가가 된다")
+  void 미설정_결정_모델은_판정_불가다() {
+    assertThat(new DecisionPhotoGate(new FakeDecisionClient(), prompt()).judge(PHOTO))
+        .isEqualTo(new PhotoGateVerdict.Unavailable("NOT_CONFIGURED", ModelUsage.none()));
+  }
+
+  private static ClassPathResource prompt() {
+    return new ClassPathResource("vision/prompts/photo-quality.txt");
   }
 
   private static DecisionResult success(String choice, Map<String, Double> probabilities) {

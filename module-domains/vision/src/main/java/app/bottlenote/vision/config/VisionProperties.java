@@ -53,7 +53,8 @@ public record VisionProperties(
   public record PhotoGate(Double rejectThreshold) {
 
     public PhotoGate {
-      if (rejectThreshold != null && (rejectThreshold <= 0 || rejectThreshold > 1)) {
+      // NaN은 비교가 모두 거짓이므로 범위 안의 조건으로 검사한다
+      if (rejectThreshold != null && !(rejectThreshold > 0 && rejectThreshold <= 1)) {
         throw new IllegalArgumentException("photo-gate.reject-threshold는 0 초과 1 이하여야 합니다");
       }
     }
@@ -66,8 +67,9 @@ public record VisionProperties(
   }
 
   private static void requirePositive(Duration value, String name) {
-    if (value == null || value.isNegative() || value.isZero()) {
-      throw new IllegalArgumentException(name + "는 0보다 길어야 합니다");
+    // Redis 만료를 밀리초로 걸므로 1ms보다 짧으면 0이 된다
+    if (value == null || value.toMillis() < 1) {
+      throw new IllegalArgumentException(name + "는 1ms 이상이어야 합니다");
     }
   }
 }

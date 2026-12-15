@@ -48,13 +48,17 @@ public class DecisionPhotoGate implements PhotoGate {
         new ModelUsage(success.usage().inputTokens(), success.usage().outputTokens());
     if (!(success.answers().get(QUESTION_KEY) instanceof DecisionAnswer.Choice answer)
         || !isKnownChoice(answer.choice())
-        || answer.probabilities().get(answer.choice()) == null) {
+        || !isProbability(answer.probabilities().get(answer.choice()))) {
       return new PhotoGateVerdict.Unavailable("INVALID_ANSWER", usage);
     }
     return new PhotoGateVerdict.Judged(
         PhotoGateChoice.valueOf(answer.choice()),
         answer.probabilities().get(answer.choice()),
         usage);
+  }
+
+  private static boolean isProbability(Double value) {
+    return value != null && PhotoGateVerdict.Judged.isProbability(value);
   }
 
   private static boolean isKnownChoice(String choice) {

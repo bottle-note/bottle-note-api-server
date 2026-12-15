@@ -47,7 +47,7 @@ class VisionPropertiesTest {
   @Test
   @DisplayName("기준값이 0 이하이거나 1을 넘으면 기동하지 않는다")
   void 범위를_벗어난_기준값을_거부한다() {
-    for (String threshold : new String[] {"0", "1.01"}) {
+    for (String threshold : new String[] {"0", "1.01", "NaN", "Infinity"}) {
       assertThatThrownBy(
               () -> bind(Map.of("bottlenote.vision.photo-gate.reject-threshold", threshold)))
           .isInstanceOf(BindException.class);
@@ -57,6 +57,17 @@ class VisionPropertiesTest {
                 .photoGate()
                 .rejectThreshold())
         .isEqualTo(1.0);
+  }
+
+  @Test
+  @DisplayName("Redis 만료를 밀리초로 걸므로 1ms보다 짧은 기간은 기동하지 않고 1ms는 받는다")
+  void 밀리초_미만의_기간을_거부한다() {
+    assertThatThrownBy(() -> bind(Map.of("bottlenote.vision.limits.admin-window", "500us")))
+        .isInstanceOf(BindException.class);
+    assertThatThrownBy(() -> bind(Map.of("bottlenote.vision.limits.analysis-lease", "0ms")))
+        .isInstanceOf(BindException.class);
+    assertThat(bind(Map.of("bottlenote.vision.limits.admin-window", "1ms")).limits().adminWindow())
+        .isEqualTo(Duration.ofMillis(1));
   }
 
   private static VisionProperties bind(Map<String, String> values) {

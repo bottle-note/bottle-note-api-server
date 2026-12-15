@@ -9,9 +9,9 @@ import app.bottlenote.vision.service.Sha256;
 import app.external.imagereading.ImageReadingClient;
 import app.external.imagereading.dto.request.ImageReadingRequest;
 import app.external.imagereading.dto.response.ImageReadingResult;
-import app.external.imagereading.openai.config.OpenAiImageReadingProperties;
 import app.external.media.InputImage;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.util.Collections;
@@ -26,23 +26,26 @@ import org.springframework.stereotype.Component;
 @Component
 public class ImageReadingLabelReader implements LabelReader {
   static final String SCHEMA_NAME = "bottle_label";
+  private static final List<String> REQUIRED_BOOLEANS = List.of("bottle", "labelLegible");
+  private static final List<String> REQUIRED_STRINGS =
+      List.of("englishName", "koreanName", "visibleText");
+  // 출력 스키마에서는 필수지만 이전 형식의 판독에는 없을 수 있다
+  private static final List<String> LEGACY_OPTIONAL_STRINGS =
+      List.of("caskText", "editionText", "vintageText");
   static final Map<String, Object> SCHEMA = bottleLabelSchema();
 
   private final ImageReadingClient imageReadingClient;
   private final ObjectMapper objectMapper;
   private final String instructions;
-  private final String model;
   private final String promptVersion;
 
   public ImageReadingLabelReader(
       ImageReadingClient imageReadingClient,
       ObjectMapper objectMapper,
-      OpenAiImageReadingProperties properties,
       @Value("classpath:vision/prompts/bottle-label.txt") Resource instructions) {
     this.imageReadingClient = imageReadingClient;
     this.objectMapper = objectMapper;
     this.instructions = Prompts.read(instructions);
-    this.model = properties.getModel();
     this.promptVersion = promptVersion(this.instructions, objectMapper);
   }
 
@@ -59,7 +62,7 @@ public class ImageReadingLabelReader implements LabelReader {
 
   @Override
   public String model() {
-    return model;
+    return imageReadingClient.modelIdentifier();
   }
 
   @Override
@@ -69,14 +72,32 @@ public class ImageReadingLabelReader implements LabelReader {
 
   private LabelReading parse(ImageReadingResult.Success success) {
     try {
-      BottleLabel label = objectMapper.readValue(success.outputJson(), BottleLabel.class);
+      JsonNode output = objectMapper.readTree(success.outputJson());
+      if (!hasLabelShape(output)) {
+        return invalidOutput();
+      }
+      BottleLabel label = objectMapper.treeToValue(output, BottleLabel.class);
       ModelUsage usage =
           new ModelUsage(success.usage().inputTokens(), success.usage().outputTokens());
       return new LabelReading.Read(label, success.model(), usage);
     } catch (JsonProcessingException e) {
-      return new LabelReading.Failed(
-          VisionFailureReason.INVALID_LABEL_OUTPUT, "판독 결과가 라벨 형식이 아닙니다");
+      return invalidOutput();
     }
+  }
+
+  // Jackson은 빠진 불리언을 채우거나 숫자·문자열을 불리언으로 바꾸므로 매핑 전에 노드 타입을 직접 확인한다
+  private static boolean hasLabelShape(JsonNode output) {
+    return output != null
+        && output.isObject()
+        && REQUIRED_BOOLEANS.stream().allMatch(name -> output.path(name).isBoolean())
+        && REQUIRED_STRINGS.stream().allMatch(name -> output.path(name).isTextual())
+        && LEGACY_OPTIONAL_STRINGS.stream()
+            .map(output::path)
+            .allMatch(node -> node.isMissingNode() || node.isNull() || node.isTextual());
+  }
+
+  private static LabelReading invalidOutput() {
+    return new LabelReading.Failed(VisionFailureReason.INVALID_LABEL_OUTPUT, "판독 결과가 라벨 형식이 아닙니다");
   }
 
   private static String promptVersion(String instructions, ObjectMapper objectMapper) {
@@ -89,13 +110,10 @@ public class ImageReadingLabelReader implements LabelReader {
   }
 
   private static Map<String, Object> bottleLabelSchema() {
-    List<String> booleans = List.of("bottle", "labelLegible");
-    List<String> strings =
-        List.of(
-            "englishName", "koreanName", "visibleText", "caskText", "editionText", "vintageText");
     Map<String, Object> properties = new LinkedHashMap<>();
-    booleans.forEach(name -> properties.put(name, Map.of("type", "boolean")));
-    strings.forEach(name -> properties.put(name, Map.of("type", "string")));
+    REQUIRED_BOOLEANS.forEach(name -> properties.put(name, Map.of("type", "boolean")));
+    REQUIRED_STRINGS.forEach(name -> properties.put(name, Map.of("type", "string")));
+    LEGACY_OPTIONAL_STRINGS.forEach(name -> properties.put(name, Map.of("type", "string")));
     Map<String, Object> schema = new LinkedHashMap<>();
     schema.put("type", "object");
     schema.put("properties", properties);
