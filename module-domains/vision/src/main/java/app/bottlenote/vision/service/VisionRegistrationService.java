@@ -38,15 +38,18 @@ public class VisionRegistrationService {
   private VisionRegistrationItem findOrCreate(VisionAnalysis analysis) {
     return visionRegistrationRepository
         .findByAnalysisIdForUpdate(analysis.getId())
-        .map(VisionRegistrationService::toItem)
-        .orElseGet(() -> toItem(visionRegistrationRepository.save(newRegistration(analysis))));
+        .map(VisionRegistrationItems::from)
+        .orElseGet(
+            () ->
+                VisionRegistrationItems.from(
+                    visionRegistrationRepository.save(newRegistration(analysis))));
   }
 
   // 분석 기록을 지운 뒤에도 기존 요청은 돌려준다
   private VisionRegistrationItem findExisting(Long analysisId) {
     return visionRegistrationRepository
         .findByAnalysisId(analysisId)
-        .map(VisionRegistrationService::toItem)
+        .map(VisionRegistrationItems::from)
         .orElseThrow(() -> new VisionException(VisionExceptionCode.ANALYSIS_NOT_FOUND));
   }
 
@@ -55,14 +58,5 @@ public class VisionRegistrationService {
       throw new VisionException(VisionExceptionCode.REGISTRATION_NOT_ALLOWED);
     }
     return VisionRegistration.from(analysis);
-  }
-
-  private static VisionRegistrationItem toItem(VisionRegistration registration) {
-    return new VisionRegistrationItem(
-        registration.getId(),
-        registration.getAnalysisId(),
-        registration.getLabel(),
-        registration.getPhotoObjectKey(),
-        registration.getCreateAt());
   }
 }
