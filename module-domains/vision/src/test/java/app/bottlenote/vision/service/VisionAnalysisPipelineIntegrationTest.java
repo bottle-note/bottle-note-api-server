@@ -84,6 +84,7 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
   private VisionAnalysisRecordService recordService;
   private VisionRegistrationService registrationService;
   private VisionAnalysisService service;
+  private RedisAnalysisAdmission admission;
 
   @BeforeEach
   void setUp() {
@@ -101,12 +102,13 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
             new VisionProperties.LabelCache(Duration.ofDays(7)),
             new VisionProperties.PhotoGate(null));
     transaction = new TransactionTemplate(transactionManager);
+    admission = new RedisAnalysisAdmission(redisTemplate, properties);
     recordService =
         new VisionAnalysisRecordService(storage, analyses, registrations, transactionManager);
     registrationService = new VisionRegistrationService(analyses, registrations);
     service =
         new VisionAnalysisService(
-            new RedisAnalysisAdmission(redisTemplate, properties),
+            admission,
             new PhotoPreprocessor(),
             new LabelReadingStage(
                 new RedisLabelReadingCache(redisTemplate, new ObjectMapper(), properties),
@@ -119,6 +121,8 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
 
   @AfterEach
   void tearDown() {
+    // Spring 밖에서 만든 객체라 연장 스레드를 직접 멈춘 뒤 Redis 연결을 닫는다
+    admission.destroy();
     connectionFactory.destroy();
     jdbcTemplate.update("DELETE FROM vision_registration_requests");
     jdbcTemplate.update("DELETE FROM vision_analyses");
