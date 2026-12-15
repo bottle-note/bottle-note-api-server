@@ -1,14 +1,13 @@
 package app.external.systemone.http;
 
+import app.external.http.ProviderErrorSummary;
 import app.external.systemone.SystemOneClient;
 import app.external.systemone.dto.request.SystemOneRequest;
 import app.external.systemone.dto.response.SystemOneFailureType;
 import app.external.systemone.dto.response.SystemOneResult;
 import app.external.systemone.dto.response.SystemOneResult.Failure;
 import app.external.systemone.http.SystemOneHttpTransport.RawResponse;
-import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
@@ -25,7 +24,6 @@ import org.springframework.web.client.RestClientException;
  */
 @Slf4j
 public abstract class AbstractHttpSystemOneClient implements SystemOneClient {
-  private static final int MAX_ERROR_MESSAGE_LENGTH = 300;
   static final String SERIALIZATION_FAILURE_MESSAGE = "요청 본문을 JSON으로 직렬화할 수 없습니다";
 
   private final String providerName;
@@ -59,13 +57,12 @@ public abstract class AbstractHttpSystemOneClient implements SystemOneClient {
     long elapsedMs = (System.nanoTime() - start) / 1_000_000;
     if (called.result() instanceof Failure failure) {
       log.warn(
-          "[SystemOne:{}] 호출 실패 type={}, status={}, requestId={}, elapsedMs={}, message={}",
+          "[SystemOne:{}] 호출 실패 type={}, status={}, requestId={}, elapsedMs={}",
           providerName,
           failure.type(),
           failure.httpStatus(),
           called.requestId(),
-          elapsedMs,
-          failure.message());
+          elapsedMs);
     } else {
       log.debug(
           "[SystemOne:{}] 호출 성공 requestId={}, elapsedMs={}",
@@ -160,35 +157,8 @@ public abstract class AbstractHttpSystemOneClient implements SystemOneClient {
                   ? SystemOneFailureType.PROVIDER_UNAVAILABLE
                   : SystemOneFailureType.INVALID_RESPONSE;
         };
-    return new Failure(type, status, errorMessage(response.body()));
-  }
-
-  // 오류 본문 형식이 공급자마다 달라 흔한 위치를 순서대로 찾고, 없으면 원문 일부를 쓴다
-  private String errorMessage(String body) {
-    if (body == null || body.isBlank()) {
-      return "";
-    }
-    try {
-      JsonNode root = objectMapper.readTree(body);
-      JsonNode error = root.path("error");
-      for (JsonNode candidate :
-          new JsonNode[] {
-            error.path("message"), root.path("message"), root.path("detail"), error
-          }) {
-        if (candidate.isTextual()) {
-          return truncate(candidate.asText());
-        }
-      }
-    } catch (JacksonException e) {
-      log.debug("[SystemOne:{}] 오류 본문이 JSON이 아니어서 원문을 사용한다", providerName);
-    }
-    return truncate(body);
-  }
-
-  private String truncate(String value) {
-    return value.length() <= MAX_ERROR_MESSAGE_LENGTH
-        ? value
-        : value.substring(0, MAX_ERROR_MESSAGE_LENGTH);
+    return new Failure(
+        type, status, ProviderErrorSummary.of(status, response.body(), objectMapper));
   }
 
   private record Called(SystemOneResult result, String requestId) {
