@@ -74,6 +74,11 @@ final class LabelEvidence {
           "abv",
           "alc",
           "vol",
+          "싱글",
+          "몰트",
+          "싱글몰트",
+          "스카치",
+          "위스키",
           "구형",
           "신형");
   private static final Set<String> EDITION_TERMS =
