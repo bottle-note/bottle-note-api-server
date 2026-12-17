@@ -321,6 +321,27 @@ class ProductMatcherTest {
     assertThat(withAge.evidence()).isNull();
   }
 
+  @Test
+  @DisplayName("한글 이름에 싱글 몰트 스카치 위스키가 붙어도 제품명이 같은 술을 먼저 돌려준다")
+  void 한글_일반_단어가_겹치는_다른_술보다_제품명이_같은_술을_먼저_돌려준다() {
+    CandidateAlcohol talisker = alcohol(6273, "Talisker 10yo", "탈리스커 10년", "10");
+    List<CandidateAlcohol> products =
+        List.of(
+            alcohol(57, "Slyrs Single Malt Whisky", "슬리어스 싱글 몰트 위스키", null),
+            alcohol(92, "Nikka Coffey Malt Whisky", "니카 코페이 싱글 몰트 위스키", null),
+            talisker);
+
+    for (String korean : List.of("탈리스커 10년 싱글 몰트 스카치 위스키", "탈리스커 10년 싱글몰트 위스키")) {
+      LabelSearch search =
+          LabelEvidence.search(label("Talisker 10 Year Old Single Malt Scotch Whisky", korean, ""));
+
+      assertThat(search.queryTerms()).containsExactly("talisker", "탈리스커");
+      ProductMatch result = ProductMatcher.rank(search, products);
+      assertThat(result.automatic()).isTrue();
+      assertThat(result.products()).containsExactly(talisker);
+    }
+  }
+
   static BottleLabel label(String english, String korean, String text) {
     return new BottleLabel(true, true, english, korean, text, null, null, null);
   }
