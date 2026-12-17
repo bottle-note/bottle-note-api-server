@@ -1,7 +1,6 @@
 package app.global.admin;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 import app.bottlenote.global.annotation.SecurityPolicy.AuthType;
 import app.bottlenote.global.security.jwt.JwtTokenProvider;
@@ -23,12 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.NestedExceptionUtils;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
@@ -99,6 +96,25 @@ class AdminApiSecurityIntegrationTest extends AdminApiIntegrationTestSupport {
   }
 
   @Test
+  @DisplayName("admin refresh 토큰을 Bearer로 인증 필수 admin 라우트를 호출할 때 403으로 거부한다")
+  void admin_refresh_토큰은_거부된다() throws Exception {
+    AdminUser admin = adminUserTestFactory.persistRootAdmin();
+    String refreshToken =
+        jwtTokenProvider
+            .generateAdminToken(admin.getEmail(), admin.getRoles(), admin.getId())
+            .refreshToken();
+    List<String> violations = new ArrayList<>();
+    for (AdminRoute route : adminRoutes()) {
+      if (route.auth() != AuthType.REQUIRED_AUTH) {
+        continue;
+      }
+      checkRejection(route, call(route, refreshToken), true, violations);
+    }
+
+    assertThat(violations).isEmpty();
+  }
+
+  @Test
   @DisplayName("admin 토큰으로 admin 라우트를 호출할 때 모든 라우트가 보안 체인을 통과한다")
   void admin_토큰은_모든_admin_라우트를_통과한다() throws Exception {
     AdminUser admin = adminUserTestFactory.persistRootAdmin();
@@ -124,15 +140,14 @@ class AdminApiSecurityIntegrationTest extends AdminApiIntegrationTestSupport {
             .accessToken();
 
     // product의 JwtAuthenticationManager는 isAdmin을 보지 않고 users에서 이메일로 사용자를 찾는다.
-    // admin 이메일이 users에 없으면 필터에서 예외가 나는 기존 동작을 유지한다(실서버에서는 500).
-    Throwable thrown =
-        catchThrowable(
-            () ->
-                mockMvc.perform(
-                    MockMvcRequestBuilders.get("/api/v1/my-page/1/my-bottle/reviews")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken)));
-    assertThat(NestedExceptionUtils.getMostSpecificCause(thrown))
-        .isInstanceOf(UsernameNotFoundException.class);
+    // admin 이메일이 users에 없으면 필터가 인증 실패로 처리해 401을 반환한다.
+    MvcResult protectedResult =
+        mockMvc
+            .perform(
+                MockMvcRequestBuilders.get("/api/v1/my-page/1/my-bottle/reviews")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + adminToken))
+            .andReturn();
+    assertThat(protectedResult.getResponse().getStatus()).isEqualTo(401);
 
     // 공개 API는 토큰과 무관하게 기존처럼 응답한다
     MvcResult publicResult =
