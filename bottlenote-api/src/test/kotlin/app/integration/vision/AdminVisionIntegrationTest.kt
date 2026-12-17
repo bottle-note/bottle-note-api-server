@@ -643,6 +643,21 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 		}
 
 		@Test
+		@DisplayName("JSON이 아닌 본문으로 요청하면 415 UNSUPPORTED_CONTENT_TYPE으로 거절하고 요청을 만들지 않는다")
+		fun createWithUnsupportedContentType() {
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+			val id = analysisId(analyze())
+
+			val result = mockMvcTester.post().uri("/v1/vision/registration-requests")
+				.contentType(MediaType.TEXT_PLAIN)
+				.content("""{"analysisId":$id}""")
+				.withToken(accessToken)
+
+			assertError(result, 415, "UNSUPPORTED_CONTENT_TYPE")
+			assertThat(count("vision_registration_requests")).isZero()
+		}
+
+		@Test
 		@DisplayName("analysisId가 없으면 400으로 거절한다")
 		fun createWithoutAnalysisId() {
 			val result = postAs(accessToken, "/v1/vision/registration-requests", emptyMap<String, Any>())

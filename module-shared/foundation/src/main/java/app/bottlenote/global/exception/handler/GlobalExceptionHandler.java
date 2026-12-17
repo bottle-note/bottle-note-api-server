@@ -25,6 +25,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -172,6 +173,21 @@ public class GlobalExceptionHandler {
         "매핑되지 않은 경로 요청 : {} /{}", exception.getHttpMethod().name(), exception.getResourcePath());
 
     return GlobalResponse.error(Error.of(ValidExceptionCode.RESOURCE_NOT_FOUND));
+  }
+
+  /**
+   * 요청 본문의 Content-Type을 지원하지 않는 경우에 대한 처리<br>
+   * 서버 장애가 아니라 클라이언트의 잘못된 요청이므로 415로 응답한다.
+   *
+   * @param exception the exception
+   * @return the response entity
+   */
+  @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+  public ResponseEntity<GlobalResponse> handleHttpMediaTypeNotSupportedException(
+      HttpMediaTypeNotSupportedException exception) {
+    log.warn("지원하지 않는 Content-Type 요청 : {}", exception.getContentType());
+
+    return GlobalResponse.error(Error.of(ValidExceptionCode.UNSUPPORTED_CONTENT_TYPE));
   }
 
   /**
