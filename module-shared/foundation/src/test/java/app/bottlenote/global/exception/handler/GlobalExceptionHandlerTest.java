@@ -12,9 +12,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
@@ -39,6 +41,23 @@ class GlobalExceptionHandlerTest {
     assertThat(error.status()).isEqualTo(HttpStatus.NOT_FOUND);
     // 이 응답은 인증 이전에도 나가므로 요청 경로나 프레임워크 내부 표현이 본문에 섞이면 안 된다.
     assertThat(error.message()).doesNotContain("v1/mfds/nope", "static resource");
+  }
+
+  @Test
+  @DisplayName("지원하지 않는 Content-Type으로 요청하면 415와 UNSUPPORTED_CONTENT_TYPE을 반환한다")
+  void 지원하지_않는_콘텐츠_타입은_415를_반환한다() {
+    HttpMediaTypeNotSupportedException exception =
+        new HttpMediaTypeNotSupportedException(
+            MediaType.TEXT_PLAIN, List.of(MediaType.APPLICATION_JSON));
+
+    ResponseEntity<GlobalResponse> response =
+        handler.handleHttpMediaTypeNotSupportedException(exception);
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    Error error = firstError(response);
+    assertThat(error.code()).isEqualTo(ValidExceptionCode.UNSUPPORTED_CONTENT_TYPE);
+    assertThat(error.status()).isEqualTo(HttpStatus.UNSUPPORTED_MEDIA_TYPE);
+    assertThat(error.message()).isEqualTo(ValidExceptionCode.UNSUPPORTED_CONTENT_TYPE.getMessage());
   }
 
   @Test
