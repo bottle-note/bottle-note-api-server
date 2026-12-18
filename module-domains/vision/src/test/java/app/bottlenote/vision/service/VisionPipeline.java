@@ -3,6 +3,7 @@ package app.bottlenote.vision.service;
 import app.bottlenote.alcohols.fixture.FakeAlcoholLabelCandidateFacade;
 import app.bottlenote.vision.config.VisionProperties;
 import app.bottlenote.vision.fixture.FakeAnalysisAdmission;
+import app.bottlenote.vision.fixture.FakeCandidatePicker;
 import app.bottlenote.vision.fixture.FakeLabelReader;
 import app.bottlenote.vision.fixture.FakePhotoGate;
 import app.bottlenote.vision.fixture.FakeVisionTransactionManager;
@@ -20,6 +21,7 @@ final class VisionPipeline {
   final FakeAnalysisAdmission admission = new FakeAnalysisAdmission();
   final InMemoryLabelReadingCache cache = new InMemoryLabelReadingCache();
   final FakePhotoGate gate = new FakePhotoGate();
+  final FakeCandidatePicker picker = new FakeCandidatePicker();
   final FakeLabelReader reader = new FakeLabelReader();
   final FakeAlcoholLabelCandidateFacade catalog = new FakeAlcoholLabelCandidateFacade();
   final InMemoryVisionPhotoStorage storage = new InMemoryVisionPhotoStorage();
@@ -41,13 +43,15 @@ final class VisionPipeline {
             new VisionProperties.LabelCache(Duration.ofDays(7)),
             gateRejectThreshold == null
                 ? VisionProperties.PhotoGate.record()
-                : VisionProperties.PhotoGate.gate(gateRejectThreshold));
+                : VisionProperties.PhotoGate.gate(gateRejectThreshold),
+            new VisionProperties.CandidatePick(true));
     service =
         new VisionAnalysisService(
             admission,
             new PhotoPreprocessor(),
             new LabelReadingStage(cache, gate, reader, properties, GATE_EXECUTOR),
             new LabelMatchingStage(new CandidateLookup(catalog)),
+            new CandidatePickStage(picker, properties),
             recordService);
   }
 }

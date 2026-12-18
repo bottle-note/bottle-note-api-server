@@ -43,6 +43,7 @@ class VisionSettingsReporterTest {
     return new VisionProperties(
         new VisionProperties.Limits(2, Duration.ofMinutes(2), 100, Duration.ofDays(1)),
         new VisionProperties.LabelCache(Duration.ofDays(7)),
-        gate);
+        gate,
+        new VisionProperties.CandidatePick(true));
   }
 }

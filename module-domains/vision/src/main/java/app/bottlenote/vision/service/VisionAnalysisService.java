@@ -6,11 +6,13 @@ import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.Admission;
 import app.bottlenote.vision.domain.AnalysisAdmission;
 import app.bottlenote.vision.domain.BottleLabel;
+import app.bottlenote.vision.domain.CandidateAlcohol;
 import app.bottlenote.vision.domain.NormalizedPhoto;
 import app.bottlenote.vision.domain.PreprocessResult;
 import app.bottlenote.vision.domain.VisionAnalysisResult;
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
 import app.bottlenote.vision.service.photo.PhotoPreprocessor;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
@@ -31,6 +33,7 @@ public class VisionAnalysisService {
   private final PhotoPreprocessor photoPreprocessor;
   private final LabelReadingStage labelReadingStage;
   private final LabelMatchingStage labelMatchingStage;
+  private final CandidatePickStage candidatePickStage;
   private final VisionAnalysisRecordService visionAnalysisRecordService;
 
   // 모델 응답을 기다리는 동안 DB 연결을 잡지 않도록 트랜잭션 없이 실행하고 기록 저장만 저장소의 트랜잭션을 쓴다
@@ -92,18 +95,27 @@ public class VisionAnalysisService {
       case LabelReadingStage.Result.Failed failed ->
           new VisionAnalysisResult.Failed(
               trace.report(), VisionStage.LABEL_READING, failed.failure().reason());
-      case LabelReadingStage.Result.Read read -> matchReadable(read.reading().label(), trace);
+      case LabelReadingStage.Result.Read read ->
+          matchReadable(photo, read.reading().label(), trace);
     };
   }
 
-  private VisionAnalysisResult matchReadable(BottleLabel label, AnalysisTrace trace) {
+  private VisionAnalysisResult matchReadable(
+      NormalizedPhoto photo, BottleLabel label, AnalysisTrace trace) {
     if (!label.bottle()) {
       return unrecognized(VisionOutcome.NOT_BOTTLE, label, trace);
     }
     if (!label.labelLegible()) {
       return unrecognized(VisionOutcome.UNREADABLE, label, trace);
     }
-    return labelMatchingStage.match(label, trace);
+    VisionAnalysisResult matched = labelMatchingStage.match(label, trace);
+    if (!(matched instanceof VisionAnalysisResult.Candidates candidates)) {
+      return matched;
+    }
+    // 고르기 단계 기록이 보고서에 들어가도록 순서를 바꾼 뒤 결과를 다시 만든다
+    List<CandidateAlcohol> reordered =
+        candidatePickStage.reorder(photo, candidates.candidates(), trace);
+    return new VisionAnalysisResult.Candidates(trace.report(), label, reordered);
   }
 
   private static VisionAnalysisResult unrecognized(
