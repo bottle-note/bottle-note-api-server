@@ -114,7 +114,8 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
                 new RedisLabelReadingCache(redisTemplate, new ObjectMapper(), properties),
                 gate,
                 reader,
-                properties),
+                properties,
+                VisionPipeline.GATE_EXECUTOR),
             new LabelMatchingStage(new CandidateLookup(catalog)),
             recordService);
   }

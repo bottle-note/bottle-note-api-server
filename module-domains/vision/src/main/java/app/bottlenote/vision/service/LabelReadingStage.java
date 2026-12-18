@@ -1,5 +1,6 @@
 package app.bottlenote.vision.service;
 
+import app.bottlenote.vision.config.VisionConfiguration;
 import app.bottlenote.vision.config.VisionProperties;
 import app.bottlenote.vision.constant.StageOutcome;
 import app.bottlenote.vision.constant.VisionOutcome;
@@ -11,18 +12,42 @@ import app.bottlenote.vision.domain.LabelReadingCache;
 import app.bottlenote.vision.domain.NormalizedPhoto;
 import app.bottlenote.vision.domain.PhotoGate;
 import app.bottlenote.vision.domain.PhotoGateVerdict;
+import java.util.Map;
 import java.util.Optional;
-import lombok.RequiredArgsConstructor;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+import org.slf4j.MDC;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
-/** 판독 캐시 조회, 사진 판정, 라벨 판독 단계. 캐시에 결과가 있으면 모델을 호출하지 않는다. */
+/**
+ * 판독 캐시 조회, 사진 판정, 라벨 판독 단계. 캐시에 결과가 있으면 모델을 호출하지 않는다.
+ *
+ * <p>판정 기준값이 없으면 판정은 기록만 하고 분석을 멈추지 않는다. 이때는 판정과 판독을 동시에 불러 판정을 기다리는 시간을 없앤다.
+ */
 @Component
-@RequiredArgsConstructor
 class LabelReadingStage {
   private final LabelReadingCache labelReadingCache;
   private final PhotoGate photoGate;
   private final LabelReader labelReader;
   private final VisionProperties properties;
+  private final Executor photoGateExecutor;
+
+  LabelReadingStage(
+      LabelReadingCache labelReadingCache,
+      PhotoGate photoGate,
+      LabelReader labelReader,
+      VisionProperties properties,
+      @Qualifier(VisionConfiguration.PHOTO_GATE_EXECUTOR) Executor photoGateExecutor) {
+    this.labelReadingCache = labelReadingCache;
+    this.photoGate = photoGate;
+    this.labelReader = labelReader;
+    this.properties = properties;
+    this.photoGateExecutor = photoGateExecutor;
+  }
 
   sealed interface Result {
     record Read(LabelReading.Read reading) implements Result {}
@@ -44,6 +69,9 @@ class LabelReadingStage {
       trace.labelRead(cached.get(), true);
       return new Result.Read(cached.get());
     }
+    if (properties.photoGate().rejectThreshold() == null) {
+      return readWithGateAlongside(photo, key, trace);
+    }
     Optional<VisionOutcome> stop = judge(photo, trace);
     if (stop.isPresent()) {
       return new Result.Stopped(stop.get());
@@ -54,16 +82,83 @@ class LabelReadingStage {
   private Optional<VisionOutcome> judge(NormalizedPhoto photo, AnalysisTrace trace) {
     PhotoGateVerdict verdict =
         trace.run(
-            VisionStage.PHOTO_GATE,
-            () -> photoGate.judge(photo.toInputImage()),
-            judged ->
-                stopOutcome(judged).isPresent()
-                    ? StageOutcome.STOPPED
-                    : judged instanceof PhotoGateVerdict.Judged
-                        ? StageOutcome.COMPLETED
-                        : StageOutcome.FAILED);
+            VisionStage.PHOTO_GATE, () -> photoGate.judge(photo.toInputImage()), this::gateOutcome);
     trace.gate(verdict);
     return stopOutcome(verdict);
+  }
+
+  private StageOutcome gateOutcome(PhotoGateVerdict verdict) {
+    if (stopOutcome(verdict).isPresent()) {
+      return StageOutcome.STOPPED;
+    }
+    return verdict instanceof PhotoGateVerdict.Judged
+        ? StageOutcome.COMPLETED
+        : StageOutcome.FAILED;
+  }
+
+  private Result readWithGateAlongside(
+      NormalizedPhoto photo, LabelCacheKey key, AnalysisTrace trace) {
+    CompletableFuture<Timed<PhotoGateVerdict>> gate =
+        CompletableFuture.supplyAsync(
+            withCallerContext(() -> Timed.of(() -> photoGate.judge(photo.toInputImage()))),
+            photoGateExecutor);
+    Timed<LabelReading> reading = Timed.of(() -> labelReader.read(photo.toInputImage()));
+    Timed<PhotoGateVerdict> verdict = await(gate);
+
+    // 화면과 기록이 같은 순서로 보이도록 판정을 먼저 기록한다
+    trace.record(VisionStage.PHOTO_GATE, gateOutcome(verdict.value()), verdict.elapsedMs());
+    trace.gate(verdict.value());
+    trace.record(VisionStage.LABEL_READING, readingOutcome(reading.value()), reading.elapsedMs());
+    return toResult(reading.value(), key, trace);
+  }
+
+  // 판정이 예외로 끝나면 차례로 부를 때처럼 그 예외를 그대로 던진다
+  private static <T> T await(CompletableFuture<T> future) {
+    try {
+      return future.join();
+    } catch (CompletionException e) {
+      if (e.getCause() instanceof RuntimeException runtime) {
+        throw runtime;
+      }
+      if (e.getCause() instanceof Error error) {
+        throw error;
+      }
+      throw e;
+    }
+  }
+
+  // 판정 스레드의 로그에도 요청의 추적 값이 남도록 MDC를 옮긴다
+  private static <T> Supplier<T> withCallerContext(Supplier<T> work) {
+    Map<String, String> context = MDC.getCopyOfContextMap();
+    return () -> {
+      Map<String, String> previous = MDC.getCopyOfContextMap();
+      if (context == null) {
+        MDC.clear();
+      } else {
+        MDC.setContextMap(context);
+      }
+      try {
+        return work.get();
+      } finally {
+        if (previous == null) {
+          MDC.clear();
+        } else {
+          MDC.setContextMap(previous);
+        }
+      }
+    };
+  }
+
+  private static StageOutcome readingOutcome(LabelReading reading) {
+    return reading instanceof LabelReading.Read ? StageOutcome.COMPLETED : StageOutcome.FAILED;
+  }
+
+  private record Timed<T>(T value, long elapsedMs) {
+    static <T> Timed<T> of(Supplier<T> work) {
+      long started = System.nanoTime();
+      T value = work.get();
+      return new Timed<>(value, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started));
+    }
   }
 
   /** 기준값을 정하기 전에는 판정을 기록만 하고 판정 실패와 함께 항상 라벨 판독으로 넘긴다. */
@@ -82,8 +177,11 @@ class LabelReadingStage {
         trace.run(
             VisionStage.LABEL_READING,
             () -> labelReader.read(photo.toInputImage()),
-            read ->
-                read instanceof LabelReading.Read ? StageOutcome.COMPLETED : StageOutcome.FAILED);
+            LabelReadingStage::readingOutcome);
+    return toResult(reading, key, trace);
+  }
+
+  private Result toResult(LabelReading reading, LabelCacheKey key, AnalysisTrace trace) {
     return switch (reading) {
       case LabelReading.Failed failed -> {
         trace.labelReadFailed(failed);
