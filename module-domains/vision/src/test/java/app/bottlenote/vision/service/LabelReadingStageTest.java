@@ -117,7 +117,8 @@ class LabelReadingStageTest {
             new VisionProperties(
                 new VisionProperties.Limits(2, Duration.ofMinutes(2), 100, Duration.ofDays(1)),
                 new VisionProperties.LabelCache(Duration.ofDays(7)),
-                new VisionProperties.PhotoGate(VisionProperties.PhotoGate.Mode.RECORD, 0.8)),
+                new VisionProperties.PhotoGate(VisionProperties.PhotoGate.Mode.RECORD, 0.8),
+                new VisionProperties.CandidatePick(true)),
             VisionPipeline.GATE_EXECUTOR);
 
     assertThat(stage.read(PHOTO, new AnalysisTrace()))
@@ -139,7 +140,8 @@ class LabelReadingStageTest {
         new VisionProperties.LabelCache(Duration.ofDays(7)),
         threshold == null
             ? VisionProperties.PhotoGate.record()
-            : VisionProperties.PhotoGate.gate(threshold));
+            : VisionProperties.PhotoGate.gate(threshold),
+        new VisionProperties.CandidatePick(true));
   }
 
   private static PhotoGate gateAt(CyclicBarrier barrier) {

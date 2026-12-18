@@ -19,6 +19,7 @@ import app.bottlenote.vision.domain.VisionRegistrationRepository;
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
 import app.bottlenote.vision.exception.VisionException;
 import app.bottlenote.vision.exception.VisionExceptionCode;
+import app.bottlenote.vision.fixture.FakeCandidatePicker;
 import app.bottlenote.vision.fixture.FakeLabelReader;
 import app.bottlenote.vision.fixture.FakePhotoGate;
 import app.bottlenote.vision.fixture.InMemoryVisionPhotoStorage;
@@ -100,7 +101,8 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
         new VisionProperties(
             new VisionProperties.Limits(2, Duration.ofMinutes(2), 3, Duration.ofDays(1)),
             new VisionProperties.LabelCache(Duration.ofDays(7)),
-            VisionProperties.PhotoGate.record());
+            VisionProperties.PhotoGate.record(),
+            new VisionProperties.CandidatePick(true));
     transaction = new TransactionTemplate(transactionManager);
     admission = new RedisAnalysisAdmission(redisTemplate, properties);
     recordService =
@@ -117,6 +119,7 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
                 properties,
                 VisionPipeline.GATE_EXECUTOR),
             new LabelMatchingStage(new CandidateLookup(catalog)),
+            new CandidatePickStage(new FakeCandidatePicker(), properties),
             recordService);
   }
 

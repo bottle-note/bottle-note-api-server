@@ -30,9 +30,12 @@ import app.bottlenote.vision.domain.StageRecord;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisResult;
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
+import app.bottlenote.vision.fixture.FakeCandidatePicker;
 import app.bottlenote.vision.fixture.FakeLabelReader;
+import app.bottlenote.vision.fixture.FakePhotoGate;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -110,6 +113,82 @@ class VisionAnalysisServiceTest {
 
       assertThat(result).isInstanceOf(VisionAnalysisResult.Candidates.class);
       assertThat(savedAnalysis(result).getCandidateAlcoholIds()).containsExactly(279L, 5424L);
+    }
+
+    @Test
+    @DisplayName("후보가 둘 이상이면 결정 모델이 고른 순서로 후보를 다시 매겨 기록하고 확정하지는 않는다")
+    void 후보_고르기로_순서를_바꾼다() {
+      pipeline.reader.reads(new BottleLabel(true, true, "GlenAllachie", "", "", "", "", ""));
+      pipeline.catalog.respond(
+          AlcoholLabelSearchInfo.of(List.of("glenallachie")), List.of(EIGHT_FINISH, EIGHT));
+      pipeline.picker.picks(5424L, Map.of(279L, 0.1, 5424L, 0.85));
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result).isInstanceOf(VisionAnalysisResult.Candidates.class);
+      assertThat(savedAnalysis(result).getCandidateAlcoholIds()).containsExactly(5424L, 279L);
+      assertThat(stagesOf(result)).endsWith(VisionStage.SCORING, VisionStage.CANDIDATE_PICK);
+      assertThat(pipeline.picker.requests()).hasSize(1);
+      assertThat(savedAnalysis(result).getInputTokens())
+          .isEqualTo(
+              FakeLabelReader.USAGE.inputTokens()
+                  + FakePhotoGate.USAGE.inputTokens()
+                  + FakeCandidatePicker.USAGE.inputTokens());
+    }
+
+    @Test
+    @DisplayName("결정 모델이 후보 중에 없다고 답하거나 호출이 실패하면 글자 점수 순서를 그대로 둔다")
+    void 고르지_못하면_순서를_유지한다() {
+      pipeline.reader.reads(new BottleLabel(true, true, "GlenAllachie", "", "", "", "", ""));
+      pipeline.catalog.respond(
+          AlcoholLabelSearchInfo.of(List.of("glenallachie")), List.of(EIGHT_FINISH, EIGHT));
+
+      pipeline.picker.answersNone();
+      VisionAnalysisResult none = analyze(jpeg(400, 200));
+      pipeline.picker.fails("TIMEOUT");
+      VisionAnalysisResult failed = analyze(jpeg(400, 201));
+
+      assertThat(savedAnalysis(none).getCandidateAlcoholIds()).containsExactly(279L, 5424L);
+      assertThat(savedAnalysis(failed).getCandidateAlcoholIds()).containsExactly(279L, 5424L);
+      assertThat(failed).isInstanceOf(VisionAnalysisResult.Candidates.class);
+      assertThat(failed.report().stages().getLast())
+          .isEqualTo(
+              new StageRecord(
+                  VisionStage.CANDIDATE_PICK,
+                  StageOutcome.FAILED,
+                  failed.report().stages().getLast().elapsedMs()));
+    }
+
+    @Test
+    @DisplayName("결정 모델이 포장만 다른 후보 중 하나를 고르면 근거가 없으므로 글자 점수 순서를 그대로 둔다")
+    void 포장만_다른_후보를_고르면_순서를_유지한다() {
+      AlcoholLabelCandidateItem old =
+          new AlcoholLabelCandidateItem(
+              245L, "글렌피딕 15년 (구형)", "Glenfiddich 15yo Solera (Old Packaging)", "15", null);
+      AlcoholLabelCandidateItem current =
+          new AlcoholLabelCandidateItem(8842L, "글렌피딕 15년", "Glenfiddich 15yo Solera", "15", null);
+      pipeline.reader.reads(new BottleLabel(true, true, "Glenfiddich", "", "", "", "", ""));
+      pipeline.catalog.respond(
+          AlcoholLabelSearchInfo.of(List.of("glenfiddich")), List.of(old, current));
+      pipeline.picker.picks(8842L, Map.of(245L, 0.1, 8842L, 0.84));
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(savedAnalysis(result).getCandidateAlcoholIds()).containsExactly(245L, 8842L);
+      assertThat(pipeline.picker.requests()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("후보가 하나뿐이거나 확정했으면 후보 고르기를 부르지 않는다")
+    void 후보가_하나면_고르지_않는다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.catalog.respond(GLENALLACHIE_8, List.of(EIGHT));
+
+      VisionAnalysisResult result = analyze(jpeg(400, 200));
+
+      assertThat(result).isInstanceOf(VisionAnalysisResult.Matched.class);
+      assertThat(pipeline.picker.requests()).isEmpty();
+      assertThat(stagesOf(result)).doesNotContain(VisionStage.CANDIDATE_PICK);
     }
 
     @Test

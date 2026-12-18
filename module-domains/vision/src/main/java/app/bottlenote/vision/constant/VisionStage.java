@@ -10,5 +10,6 @@ public enum VisionStage {
   EVIDENCE,
   CANDIDATE_LOOKUP,
   SCORING,
+  CANDIDATE_PICK,
   RECORD
 }

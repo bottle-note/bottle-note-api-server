@@ -90,6 +90,9 @@ bottlenote:
       mode: ${VISION_GATE_MODE:RECORD}
       # GATE 모드에서만 쓰며 GATE 모드에는 반드시 있어야 한다
       reject-threshold: ${VISION_GATE_REJECT_THRESHOLD:}
+    candidate-pick:
+      # 후보가 둘 이상이면 결정 모델로 후보 순서를 다시 매긴다. 순서만 바꾸고 확정하지 않는다
+      enabled: ${VISION_CANDIDATE_PICK_ENABLED:true}
   # admin 방문자 통계에서 제외할 트래픽 (기존 admin 앱 값)
   statistics:
     exclusion:

@@ -3,6 +3,7 @@ package app.bottlenote.vision.service;
 import app.bottlenote.vision.constant.StageOutcome;
 import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.AnalysisReport;
+import app.bottlenote.vision.domain.CandidatePick;
 import app.bottlenote.vision.domain.LabelReading;
 import app.bottlenote.vision.domain.ModelUsage;
 import app.bottlenote.vision.domain.PhotoGateVerdict;
@@ -38,6 +39,10 @@ final class AnalysisTrace {
 
   void photo(String fingerprint) {
     this.photoFingerprint = fingerprint;
+  }
+
+  void candidatePick(CandidatePick pick) {
+    this.usage = usage.plus(pick.usage());
   }
 
   void gate(PhotoGateVerdict verdict) {

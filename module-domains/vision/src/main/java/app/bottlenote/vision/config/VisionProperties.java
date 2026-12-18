@@ -10,12 +10,14 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param limits 동시 실행과 관리자별 호출 한도
  * @param labelCache 판독 캐시
  * @param photoGate 사진 판정
+ * @param candidatePick 후보 고르기
  */
 @ConfigurationProperties(prefix = "bottlenote.vision")
 public record VisionProperties(
     @DefaultValue Limits limits,
     @DefaultValue LabelCache labelCache,
-    @DefaultValue PhotoGate photoGate) {
+    @DefaultValue PhotoGate photoGate,
+    @DefaultValue CandidatePick candidatePick) {
 
   static final Duration MIN_ANALYSIS_LEASE = Duration.ofSeconds(1);
 
@@ -89,6 +91,11 @@ public record VisionProperties(
       return mode == Mode.GATE;
     }
   }
+
+  /**
+   * @param enabled 후보가 둘 이상일 때 결정 모델로 후보 순서를 다시 매기는지
+   */
+  public record CandidatePick(@DefaultValue("true") boolean enabled) {}
 
   private static void requirePositive(int value, String name) {
     if (value < 1) {

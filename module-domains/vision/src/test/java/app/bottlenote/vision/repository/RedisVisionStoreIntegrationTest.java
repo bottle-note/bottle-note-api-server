@@ -314,6 +314,9 @@ class RedisVisionStoreIntegrationTest {
 
   private static VisionProperties properties(VisionProperties.Limits limits, Duration cacheTtl) {
     return new VisionProperties(
-        limits, new VisionProperties.LabelCache(cacheTtl), VisionProperties.PhotoGate.record());
+        limits,
+        new VisionProperties.LabelCache(cacheTtl),
+        VisionProperties.PhotoGate.record(),
+        new VisionProperties.CandidatePick(true));
   }
 }
