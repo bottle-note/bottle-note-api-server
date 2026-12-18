@@ -89,7 +89,7 @@ class AdminVisionController(
 
 	@AdminVisionApiDocs.Verify
 	@PutMapping("/analyses/{analysisId}/verification")
-	fun verify(
+	fun updateVerification(
 		@PathVariable analysisId: Long,
 		@RequestBody @Valid request: AdminVisionVerificationRequest
 	): ResponseEntity<GlobalResponse> {
@@ -99,7 +99,7 @@ class AdminVisionController(
 
 	@AdminVisionApiDocs.ClearVerification
 	@DeleteMapping("/analyses/{analysisId}/verification")
-	fun clearVerification(
+	fun deleteVerification(
 		@PathVariable analysisId: Long
 	): ResponseEntity<GlobalResponse> {
 		visionVerificationService.clear(analysisId)
