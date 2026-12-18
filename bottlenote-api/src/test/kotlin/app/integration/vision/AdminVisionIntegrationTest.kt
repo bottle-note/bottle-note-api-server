@@ -500,6 +500,41 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 		}
 
 		@Test
+		@DisplayName("목록에 keyword와 outcome을 주면 라벨 이름과 결과가 맞는 기록만 돌려준다")
+		fun listFiltersByKeywordAndOutcome() {
+			persistGlenAllachie()
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+			val unknown = analysisId(analyze(VisionTestPhotos.jpeg(300, 200)))
+			imageReadingClient.willSucceed(GLENALLACHIE_LABEL)
+			val glenAllachie = analysisId(analyze(VisionTestPhotos.jpeg(310, 200)))
+
+			val byKeyword = mockMvcTester.get().uri("/v1/vision/analyses").param("keyword", "GLENALLACHIE")
+				.header("Authorization", "Bearer $accessToken").exchange()
+			val byOutcome = mockMvcTester.get().uri("/v1/vision/analyses").param("outcome", "NO_MATCH")
+				.header("Authorization", "Bearer $accessToken").exchange()
+			val none = mockMvcTester.get().uri("/v1/vision/analyses").param("keyword", "GLENALLACHIE").param("outcome", "NO_MATCH")
+				.header("Authorization", "Bearer $accessToken").exchange()
+
+			assertThat(byKeyword).hasStatusOk()
+			assertThat(json(byKeyword).path("data").map { it.path("id").asLong() }).containsExactly(glenAllachie)
+			assertThat(json(byKeyword).path("meta").path("totalElements").asLong()).isEqualTo(1)
+			assertThat(json(byOutcome).path("data").map { it.path("id").asLong() }).containsExactly(unknown)
+			assertThat(json(none).path("data")).isEmpty()
+		}
+
+		@Test
+		@DisplayName("outcome이 없는 값이거나 keyword가 100자를 넘으면 400으로 거절한다")
+		fun listRejectsInvalidSearchCondition() {
+			val badOutcome = mockMvcTester.get().uri("/v1/vision/analyses").param("outcome", "WRONG")
+				.header("Authorization", "Bearer $accessToken").exchange()
+			val longKeyword = mockMvcTester.get().uri("/v1/vision/registration-requests").param("keyword", "a".repeat(101))
+				.header("Authorization", "Bearer $accessToken").exchange()
+
+			assertThat(badOutcome).hasStatus(400)
+			assertError(longKeyword, 400, INVALID_REQUEST)
+		}
+
+		@Test
 		@DisplayName("페이지 크기가 범위를 벗어나면 400으로 거절한다")
 		fun listRejectsInvalidSize() {
 			val result = mockMvcTester.get().uri("/v1/vision/analyses").param("size", "101")

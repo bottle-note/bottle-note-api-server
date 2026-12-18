@@ -16,8 +16,10 @@ public class VisionRegistrationQueryService {
   private final VisionRegistrationRepository visionRegistrationRepository;
 
   @Transactional(readOnly = true)
-  public VisionPage<VisionRegistrationItem> search(int page, int size) {
-    return visionRegistrationRepository.findPage(page, size).map(VisionRegistrationItems::from);
+  public VisionPage<VisionRegistrationItem> search(String keyword, int page, int size) {
+    return visionRegistrationRepository
+        .findPage(keyword, page, size)
+        .map(VisionRegistrationItems::from);
   }
 
   @Transactional(readOnly = true)

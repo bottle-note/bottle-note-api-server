@@ -1,5 +1,7 @@
 package app.bottlenote.vision.fixture;
 
+import app.bottlenote.vision.constant.VisionOutcome;
+import app.bottlenote.vision.domain.LabelKeyword;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionPage;
@@ -46,8 +48,14 @@ public class InMemoryVisionAnalysisRepository implements VisionAnalysisRepositor
   }
 
   @Override
-  public VisionPage<VisionAnalysis> findPage(int page, int size) {
-    List<VisionAnalysis> newestFirst = new ArrayList<>(analyses.values());
+  public VisionPage<VisionAnalysis> findPage(
+      String keyword, VisionOutcome outcome, int page, int size) {
+    List<VisionAnalysis> newestFirst =
+        new ArrayList<>(
+            analyses.values().stream()
+                .filter(analysis -> outcome == null || analysis.getOutcome() == outcome)
+                .filter(analysis -> LabelKeyword.matches(analysis.getLabel(), keyword))
+                .toList());
     newestFirst.sort((a, b) -> Long.compare(b.getId(), a.getId()));
     int from = (int) Math.min((long) page * size, newestFirst.size());
     int to = Math.min(from + size, newestFirst.size());

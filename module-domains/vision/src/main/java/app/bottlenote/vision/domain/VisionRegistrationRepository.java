@@ -15,6 +15,10 @@ public interface VisionRegistrationRepository {
 
   boolean existsByPhotoObjectKey(String photoObjectKey);
 
-  /** 최근 요청부터 페이지 단위로 조회한다. page는 0부터 시작한다. */
-  VisionPage<VisionRegistration> findPage(int page, int size);
+  /**
+   * 최근 요청부터 페이지 단위로 조회한다. page는 0부터 시작한다.
+   *
+   * @param keyword 라벨의 영문 이름, 한글 이름, 보이는 글자에 포함된 말. 대소문자를 가리지 않으며 비어 있으면 조건에서 뺀다
+   */
+  VisionPage<VisionRegistration> findPage(String keyword, int page, int size);
 }

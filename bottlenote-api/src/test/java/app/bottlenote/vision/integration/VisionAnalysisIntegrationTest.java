@@ -138,8 +138,8 @@ class VisionAnalysisIntegrationTest extends IntegrationTestSupport {
     }
 
     @Override
-    public VisionPage<VisionRegistration> findPage(int page, int size) {
-      return delegate.findPage(page, size);
+    public VisionPage<VisionRegistration> findPage(String keyword, int page, int size) {
+      return delegate.findPage(keyword, page, size);
     }
 
     @Override

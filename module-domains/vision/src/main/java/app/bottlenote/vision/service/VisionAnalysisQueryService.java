@@ -1,5 +1,6 @@
 package app.bottlenote.vision.service;
 
+import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionPage;
@@ -18,8 +19,11 @@ public class VisionAnalysisQueryService {
   private final VisionAnalysisRepository visionAnalysisRepository;
 
   @Transactional(readOnly = true)
-  public VisionPage<VisionAnalysisSummaryItem> search(int page, int size) {
-    return visionAnalysisRepository.findPage(page, size).map(VisionAnalysisQueryService::toSummary);
+  public VisionPage<VisionAnalysisSummaryItem> search(
+      String keyword, VisionOutcome outcome, int page, int size) {
+    return visionAnalysisRepository
+        .findPage(keyword, outcome, page, size)
+        .map(VisionAnalysisQueryService::toSummary);
   }
 
   @Transactional(readOnly = true)
