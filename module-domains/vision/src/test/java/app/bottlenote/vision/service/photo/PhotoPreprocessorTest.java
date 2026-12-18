@@ -6,6 +6,7 @@ import static app.bottlenote.vision.fixture.VisionTestPhotos.paddedTo;
 import static app.bottlenote.vision.fixture.VisionTestPhotos.read;
 import static app.bottlenote.vision.fixture.VisionTestPhotos.withDeclaredSize;
 import static app.bottlenote.vision.fixture.VisionTestPhotos.withExif;
+import static app.bottlenote.vision.fixture.VisionTestPhotos.withIccProfile;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import app.bottlenote.vision.constant.VisionFailureReason;
@@ -13,6 +14,8 @@ import app.bottlenote.vision.domain.NormalizedPhoto;
 import app.bottlenote.vision.domain.PreprocessResult;
 import app.bottlenote.vision.service.Sha256;
 import java.awt.Color;
+import java.awt.color.ColorSpace;
+import java.awt.color.ICC_Profile;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -188,6 +191,15 @@ class PhotoPreprocessorTest {
 
       assertRejected(brokenJpeg, VisionFailureReason.DECODE_FAILED);
       assertRejected(brokenHeic, VisionFailureReason.DECODE_FAILED);
+    }
+
+    @Test
+    @DisplayName("3채널 JPEG에 회색조 ICC 프로필이 들어 있을 때 디코딩 실패로 거절한다")
+    void 채널_수와_다른_색_프로필은_디코딩_실패로_거절한다() {
+      // 헤더는 읽히고 픽셀을 색 변환할 때 ImageIO가 IllegalArgumentException을 던지는 입력이다
+      byte[] upload = withIccProfile(jpeg(40, 40), ICC_Profile.getInstance(ColorSpace.CS_GRAY));
+
+      assertRejected(upload, VisionFailureReason.DECODE_FAILED);
     }
   }
 

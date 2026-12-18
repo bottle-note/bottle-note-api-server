@@ -2,6 +2,7 @@ package app.bottlenote.vision.fixture;
 
 import java.awt.Color;
 import java.awt.Graphics2D;
+import java.awt.color.ICC_Profile;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -17,6 +18,8 @@ import javax.imageio.ImageIO;
 /** 전처리와 파이프라인 테스트에 쓰는 사진 바이트. */
 public final class VisionTestPhotos {
   private static final int SOF0 = 0xC0;
+  private static final byte[] ICC_PROFILE_HEADER =
+      "ICC_PROFILE\0".getBytes(StandardCharsets.US_ASCII);
 
   private VisionTestPhotos() {}
 
@@ -60,6 +63,21 @@ public final class VisionTestPhotos {
             .array();
     ByteBuffer segment = ByteBuffer.allocate(4 + exif.length);
     segment.put((byte) 0xFF).put((byte) 0xE1).putShort((short) (exif.length + 2)).put(exif);
+    return concat(
+        Arrays.copyOfRange(jpeg, 0, 2), segment.array(), Arrays.copyOfRange(jpeg, 2, jpeg.length));
+  }
+
+  /** SOI 바로 뒤에 주어진 ICC 프로필을 담은 APP2 ICC_PROFILE 세그먼트 하나를 넣는다. */
+  public static byte[] withIccProfile(byte[] jpeg, ICC_Profile profile) {
+    byte[] data = profile.getData();
+    // 세그먼트 길이 필드는 2바이트이므로 한 세그먼트에 들어가는 프로필만 받는다
+    int length = 2 + ICC_PROFILE_HEADER.length + 2 + data.length;
+    if (length > 0xFFFF) {
+      throw new IllegalArgumentException("ICC 프로필이 APP2 세그먼트 하나보다 큽니다");
+    }
+    ByteBuffer segment = ByteBuffer.allocate(2 + length);
+    segment.put((byte) 0xFF).put((byte) 0xE2).putShort((short) length);
+    segment.put(ICC_PROFILE_HEADER).put((byte) 1).put((byte) 1).put(data);
     return concat(
         Arrays.copyOfRange(jpeg, 0, 2), segment.array(), Arrays.copyOfRange(jpeg, 2, jpeg.length));
   }

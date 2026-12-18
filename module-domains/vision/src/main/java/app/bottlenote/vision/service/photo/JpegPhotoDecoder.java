@@ -3,6 +3,8 @@ package app.bottlenote.vision.service.photo;
 import static app.bottlenote.vision.constant.VisionFailureReason.DECODE_FAILED;
 import static app.bottlenote.vision.constant.VisionFailureReason.RESOLUTION_EXCEEDED;
 
+import java.awt.color.CMMException;
+import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import javax.imageio.ImageIO;
@@ -23,8 +25,14 @@ final class JpegPhotoDecoder {
       if (!PhotoLimits.withinResolution(reader.getWidth(0), reader.getHeight(0))) {
         return new DecodeResult.Refused(RESOLUTION_EXCEEDED);
       }
-      return new DecodeResult.Decoded(
-          PhotoRenderer.render(reader.read(0), ExifOrientation.read(jpeg)));
+      BufferedImage pixels;
+      try {
+        pixels = reader.read(0);
+      } catch (IllegalArgumentException | CMMException e) {
+        // ICC 프로필이 픽셀 채널과 맞지 않으면 ImageIO는 색 변환 중에 IOException이 아닌 런타임 예외를 던진다
+        return new DecodeResult.Refused(DECODE_FAILED);
+      }
+      return new DecodeResult.Decoded(PhotoRenderer.render(pixels, ExifOrientation.read(jpeg)));
     } catch (IOException e) {
       return new DecodeResult.Refused(DECODE_FAILED);
     } finally {
