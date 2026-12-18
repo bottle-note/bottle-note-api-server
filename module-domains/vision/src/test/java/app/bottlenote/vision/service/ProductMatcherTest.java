@@ -342,6 +342,90 @@ class ProductMatcherTest {
     }
   }
 
+  @Test
+  @DisplayName("라벨에 숙성 연수가 있으면 연수가 같은 술을 연수 표기가 없는 형제 제품보다 먼저 확정한다")
+  void 라벨의_숙성_연수와_같은_술을_연수_없는_형제_제품보다_먼저_확정한다() {
+    CandidateAlcohol ten = alcohol(6273, "Talisker 10yo", "탈리스커 10년", "10");
+    CandidateAlcohol skye = alcohol(371, "Talisker Skye", "탈리스커 스카이", null);
+    List<CandidateAlcohol> products =
+        List.of(
+            skye,
+            ten,
+            alcohol(370, "Talisker Storm", "탈리스커 스톰", null),
+            alcohol(37, "Talisker Port Ruighe", "탈리스커 포트 리", null));
+    LabelSearch search =
+        LabelEvidence.search(
+            label(
+                "Talisker 10 Year Old Single Malt Scotch Whisky",
+                "탈리스커 10년",
+                "THE ISLE OF SKYE; ESTD 1830; TALISKER; SINGLE MALT SCOTCH WHISKY; AGED 10 YEARS"));
+
+    ProductMatch result = ProductMatcher.rank(search, products);
+
+    assertThat(result.automatic()).isTrue();
+    assertThat(result.products()).containsExactly(ten);
+  }
+
+  @Test
+  @DisplayName("라벨에 연수 없이 형제 제품 이름이 있으면 그 제품을 먼저 둔다")
+  void 라벨에_연수_없이_형제_제품_이름이_있으면_그_제품을_먼저_둔다() {
+    CandidateAlcohol ten = alcohol(6273, "Talisker 10yo", "탈리스커 10년", "10");
+    CandidateAlcohol skye = alcohol(371, "Talisker Skye", "탈리스커 스카이", null);
+
+    ProductMatch result =
+        ProductMatcher.rank(
+            LabelEvidence.search(label("Talisker Skye", "탈리스커 스카이", "TALISKER; SKYE")),
+            List.of(ten, skye));
+
+    assertThat(result.products().getFirst()).isEqualTo(skye);
+  }
+
+  @Test
+  @DisplayName("판독한 영문명에 카탈로그에 없는 지역명이 붙어도 제품을 확정한다")
+  void 판독한_영문명에_카탈로그에_없는_지역명이_붙어도_제품을_확정한다() {
+    CandidateAlcohol sixteen = alcohol(604, "Lagavulin 16yo", "라가불린 16년", "16");
+    List<CandidateAlcohol> products =
+        List.of(
+            sixteen,
+            alcohol(605, "Lagavulin 8yo", "라가불린 8년", "8"),
+            alcohol(606, "Lagavulin Distillers Edition", "라가불린 디스틸러스 에디션", null));
+
+    for (String english :
+        List.of(
+            "Lagavulin 16 Year Old",
+            "Lagavulin 16 Year Old Islay Single Malt Scotch Whisky",
+            "Lagavulin Islay 16 Year Old")) {
+      ProductMatch result =
+          ProductMatcher.rank(
+              LabelEvidence.search(label(english, "라가불린 16년", "LAGAVULIN; AGED 16 YEARS")),
+              products);
+
+      assertThat(result.automatic()).as(english).isTrue();
+      assertThat(result.products()).as(english).containsExactly(sixteen);
+    }
+  }
+
+  @Test
+  @DisplayName("지역명이 브랜드인 제품은 지역명을 제품명으로 비교한다")
+  void 지역명이_브랜드인_제품은_지역명을_제품명으로_비교한다() {
+    CandidateAlcohol twelve = alcohol(701, "Highland Park 12yo", "하이랜드 파크 12년", "12");
+    List<CandidateAlcohol> products =
+        List.of(twelve, alcohol(702, "Highland Park 18yo", "하이랜드 파크 18년", "18"));
+
+    ProductMatch result =
+        ProductMatcher.rank(
+            LabelEvidence.search(label("Highland Park 12 Year Old", "하이랜드 파크 12년", "")), products);
+
+    assertThat(result.automatic()).isTrue();
+    assertThat(result.products()).containsExactly(twelve);
+    assertThat(
+            ProductMatcher.rank(
+                    LabelEvidence.search(label("Highland Park", "", "")),
+                    List.of(alcohol(703, "Park Avenue Gin", "파크 애비뉴 진", null)))
+                .automatic())
+        .isFalse();
+  }
+
   static BottleLabel label(String english, String korean, String text) {
     return new BottleLabel(true, true, english, korean, text, null, null, null);
   }

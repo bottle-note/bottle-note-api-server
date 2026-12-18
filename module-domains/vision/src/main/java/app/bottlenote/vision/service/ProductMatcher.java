@@ -39,7 +39,7 @@ final class ProductMatcher {
             .map(product -> score(search, name, identified, label, visible, canConfirm, product))
             .filter(Objects::nonNull)
             .sorted(
-                Comparator.comparing(Match::ageCompatible)
+                Comparator.comparingInt(Match::ageTier)
                     .reversed()
                     .thenComparing(Comparator.comparingInt(Match::score).reversed())
                     .thenComparingLong(match -> match.product().alcoholId()))
@@ -50,8 +50,10 @@ final class ProductMatcher {
     var best = ranked.getFirst();
     var choices =
         best.ageCompatible() ? ranked.stream().filter(Match::ageCompatible).toList() : ranked;
+    // 라벨의 연수와 같은 술은 연수 표기가 없는 형제 제품과 점수를 겨루지 않는다
+    var rivals = choices.stream().filter(match -> match.ageTier() == best.ageTier()).toList();
     boolean automatic =
-        best.complete() && (choices.size() == 1 || choices.get(1).score() < best.score());
+        best.complete() && (rivals.size() == 1 || rivals.get(1).score() < best.score());
     return new ProductMatch(
         automatic, (automatic ? List.of(best) : choices).stream().map(Match::product).toList());
   }
@@ -91,7 +93,7 @@ final class ProductMatcher {
     if (sameVintage) candidateWords.add(vintage.toString());
     if (sameCask) candidateWords.addAll(source.caskTerms());
 
-    boolean ageCompatible = !conflict(search.ageYears(), target.ageYears());
+    int ageTier = ageTier(search.ageYears(), target.ageYears());
     boolean fullName =
         (englishScore > 0 && identified.containsAll(english))
             || (koreanScore > 0 && identified.containsAll(korean));
@@ -99,7 +101,7 @@ final class ProductMatcher {
         canConfirm
             && fullName
             && !target.conflicting()
-            && candidateWords.containsAll(name)
+            && candidateWords.containsAll(productWords(name, candidateWords))
             && Objects.equals(search.ageYears(), target.ageYears())
             && Objects.equals(batch, target.batchNumber())
             && Objects.equals(cask, target.caskNumber())
@@ -114,7 +116,22 @@ final class ProductMatcher {
             + identifierScore(vintage, target.vintageYear())
             + (sameCask ? LABEL_QUALIFIER_SCORE : 0)
             + (sameRelease ? LABEL_QUALIFIER_SCORE : 0);
-    return new Match(product, score, complete, ageCompatible);
+    return new Match(product, score, complete, ageTier);
+  }
+
+  // 판독 모델이 영문명에 붙인 지역명은 카탈로그 이름에 없으면 제품을 가르는 근거로 보지 않는다
+  private static Set<String> productWords(Set<String> name, Set<String> candidateWords) {
+    var words = new HashSet<String>();
+    for (String word : name) {
+      if (candidateWords.contains(word) || !LabelEvidence.regionWord(word)) words.add(word);
+    }
+    return words;
+  }
+
+  /** 라벨 연수와 같으면 2, 어느 한쪽 연수를 모르면 1, 서로 다르면 0. */
+  private static int ageTier(Integer label, Integer catalog) {
+    if (label == null || catalog == null) return 1;
+    return label.equals(catalog) ? 2 : 0;
   }
 
   private static boolean matchesCask(
@@ -150,6 +167,9 @@ final class ProductMatcher {
     return label != null && label.equals(catalog) ? IDENTIFIER_SCORE : 0;
   }
 
-  private record Match(
-      CandidateAlcohol product, int score, boolean complete, boolean ageCompatible) {}
+  private record Match(CandidateAlcohol product, int score, boolean complete, int ageTier) {
+    boolean ageCompatible() {
+      return ageTier > 0;
+    }
+  }
 }
