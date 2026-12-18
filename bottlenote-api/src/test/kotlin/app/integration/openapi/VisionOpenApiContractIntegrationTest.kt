@@ -82,13 +82,17 @@ class VisionOpenApiContractIntegrationTest : OpenApiSpecTestSupport() {
 	}
 
 	@Test
-	@DisplayName("분석 기록 상세는 사진 URL을, 목록은 page와 size를 문서에 싣는다")
+	@DisplayName("분석 기록 상세는 사진 URL을, 목록은 검색 조건과 page, size를 문서에 싣는다")
 	fun documentsDetailPhotoUrlAndListPaging() {
 		val spec = fetchSpec()
 
 		assertThat(propertyNamesOf(spec.at("/components/schemas/AdminVisionAnalysisDetailResponse"))).contains("photoUrl", "stages", "label")
 		val list = operation(spec, "GET /v1/vision/analyses")
-		assertThat(list.definition.path("parameters").map { it.path("name").asText() }).contains("page", "size")
+		assertThat(list.definition.path("parameters").map { it.path("name").asText() })
+			.containsExactlyInAnyOrder("keyword", "outcome", "page", "size")
+		val requests = operation(spec, "GET /v1/vision/registration-requests")
+		assertThat(requests.definition.path("parameters").map { it.path("name").asText() })
+			.containsExactlyInAnyOrder("keyword", "page", "size")
 		val requestSchema = operation(spec, "POST /v1/vision/registration-requests").definition.at("/requestBody/content/application~1json/schema")
 		assertThat(propertyNamesOf(referencedSchema(spec, requestSchema))).containsExactly("analysisId")
 	}

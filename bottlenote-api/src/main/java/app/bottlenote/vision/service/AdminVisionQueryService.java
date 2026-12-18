@@ -37,8 +37,9 @@ public class AdminVisionQueryService {
   private final AdminVisionPhotoUrlResolver photoUrlResolver;
 
   @Transactional(readOnly = true)
-  public GlobalResponse searchAnalyses(int page, int size) {
-    VisionPage<VisionAnalysisSummaryItem> found = visionAnalysisQueryService.search(page, size);
+  public GlobalResponse searchAnalyses(String keyword, VisionOutcome outcome, int page, int size) {
+    VisionPage<VisionAnalysisSummaryItem> found =
+        visionAnalysisQueryService.search(keyword, outcome, page, size);
     Map<Long, AlcoholMatchTargetItem> alcohols =
         alcoholsOf(
             found.content().stream()
@@ -92,8 +93,8 @@ public class AdminVisionQueryService {
   }
 
   @Transactional(readOnly = true)
-  public GlobalResponse searchRegistrations(int page, int size) {
-    var found = visionRegistrationQueryService.search(page, size);
+  public GlobalResponse searchRegistrations(String keyword, int page, int size) {
+    var found = visionRegistrationQueryService.search(keyword, page, size);
     List<AdminVisionRegistrationResponse> items =
         found.content().stream().map(resultConverter::toRegistrationResponse).toList();
     return GlobalResponse.fromPage(

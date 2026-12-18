@@ -101,7 +101,7 @@ object AdminVisionApiDocs {
 	@Retention(AnnotationRetention.RUNTIME)
 	@Operation(
 		summary = "분석 기록 목록을 조회한다",
-		description = "최근 분석부터 page(0부터)와 size(1~100, 기본 20)로 나눠 조회합니다. page * size는 2147483647 이하여야 합니다. 주류 이름은 현재 카탈로그 기준이며 후보는 outcome이 CANDIDATES일 때만 채웁니다.",
+		description = "최근 분석부터 page(0부터)와 size(1~100, 기본 20)로 나눠 조회합니다. page * size는 2147483647 이하여야 합니다. keyword(100자 이하)를 주면 라벨의 영문 이름, 한글 이름, 보이는 글자 중 하나에 그 말이 들어 있는 기록만 조회하며 대소문자를 가리지 않습니다. outcome을 주면 그 결과의 기록만 조회합니다. 주류 이름은 현재 카탈로그 기준이며 후보는 outcome이 CANDIDATES일 때만 채웁니다.",
 		responses = [
 			ApiResponse(
 				responseCode = "200",
@@ -188,7 +188,7 @@ object AdminVisionApiDocs {
 	@Retention(AnnotationRetention.RUNTIME)
 	@Operation(
 		summary = "주류 등록 요청 목록을 조회한다",
-		description = "최근 요청부터 page(0부터)와 size(1~100, 기본 20)로 나눠 조회합니다.",
+		description = "최근 요청부터 page(0부터)와 size(1~100, 기본 20)로 나눠 조회합니다. keyword(100자 이하)를 주면 라벨의 영문 이름, 한글 이름, 보이는 글자 중 하나에 그 말이 들어 있는 요청만 조회하며 대소문자를 가리지 않습니다.",
 		responses = [
 			ApiResponse(
 				responseCode = "200",

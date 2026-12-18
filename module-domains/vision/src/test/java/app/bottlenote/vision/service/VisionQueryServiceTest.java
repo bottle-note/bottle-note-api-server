@@ -42,14 +42,14 @@ class VisionQueryServiceTest {
       analyses.save(analysis(VisionOutcome.NO_MATCH));
     }
 
-    VisionPage<VisionAnalysisSummaryItem> second = analysisQuery.search(1, 2);
+    VisionPage<VisionAnalysisSummaryItem> second = analysisQuery.search(null, null, 1, 2);
 
     assertThat(second.totalElements()).isEqualTo(5);
     assertThat(second.content()).extracting(VisionAnalysisSummaryItem::id).containsExactly(3L, 2L);
-    assertThat(analysisQuery.search(2, 2).content())
+    assertThat(analysisQuery.search(null, null, 2, 2).content())
         .extracting(VisionAnalysisSummaryItem::id)
         .containsExactly(1L);
-    assertThat(analysisQuery.search(3, 2).content()).isEmpty();
+    assertThat(analysisQuery.search(null, null, 3, 2).content()).isEmpty();
   }
 
   @Test
@@ -81,7 +81,7 @@ class VisionQueryServiceTest {
       requests.save(VisionRegistration.from(analyses.save(analysis(VisionOutcome.NO_MATCH))));
     }
 
-    VisionPage<VisionRegistrationItem> page = registrationQuery.search(0, 2);
+    VisionPage<VisionRegistrationItem> page = registrationQuery.search(null, 0, 2);
 
     assertThat(page.totalElements()).isEqualTo(3);
     assertThat(page.content()).extracting(VisionRegistrationItem::id).containsExactly(3L, 2L);

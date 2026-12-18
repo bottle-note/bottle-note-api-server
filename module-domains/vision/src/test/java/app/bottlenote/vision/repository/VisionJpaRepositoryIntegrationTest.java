@@ -133,8 +133,8 @@ class VisionJpaRepositoryIntegrationTest extends VisionDatabaseTestSupport {
     entityManager.flush();
     entityManager.clear();
 
-    VisionPage<VisionAnalysis> analysisPage = analyses.findPage(0, 2);
-    VisionPage<VisionRegistration> requestPage = requests.findPage(1, 2);
+    VisionPage<VisionAnalysis> analysisPage = analyses.findPage(null, null, 0, 2);
+    VisionPage<VisionRegistration> requestPage = requests.findPage(null, 1, 2);
 
     assertThat(analysisPage.totalElements()).isEqualTo(3);
     assertThat(analysisPage.content())
@@ -144,6 +144,51 @@ class VisionJpaRepositoryIntegrationTest extends VisionDatabaseTestSupport {
     assertThat(requestPage.content()).hasSize(1);
     assertThat(requestPage.content().get(0).getAnalysisId()).isEqualTo(ids.get(0));
     assertThat(requests.findById(requestPage.content().get(0).getId())).isPresent();
+  }
+
+  @Test
+  @DisplayName("라벨 이름에 검색어가 들어 있고 결과 종류가 같은 분석 기록만 조회한다")
+  void 검색어와_결과로_분석_기록을_좁힐_수_있다() {
+    BottleLabel talisker =
+        new BottleLabel(true, true, "Talisker 10 Year Old", "탈리스커 10년", "100% PURE", "", "", "");
+    Long matched = analyses.save(analysis(VisionOutcome.MATCHED).label(talisker).build()).getId();
+    Long candidates =
+        analyses.save(analysis(VisionOutcome.CANDIDATES).label(talisker).build()).getId();
+    analyses.save(analysis(VisionOutcome.MATCHED).build());
+    analyses.save(analysis(VisionOutcome.FAILED).label(null).build());
+    entityManager.flush();
+    entityManager.clear();
+
+    assertThat(analyses.findPage("talisKER", null, 0, 10).content())
+        .extracting(VisionAnalysis::getId)
+        .containsExactly(candidates, matched);
+    assertThat(analyses.findPage(" 탈리스커 ", VisionOutcome.MATCHED, 0, 10).content())
+        .extracting(VisionAnalysis::getId)
+        .containsExactly(matched);
+    assertThat(analyses.findPage(null, VisionOutcome.FAILED, 0, 10).totalElements()).isEqualTo(1);
+    // %와 _는 와일드카드가 아니라 글자 그대로 찾는다
+    assertThat(analyses.findPage("100%", null, 0, 10).totalElements()).isEqualTo(2);
+    assertThat(analyses.findPage("1_0", null, 0, 10).content()).isEmpty();
+    assertThat(analyses.findPage("%", null, 0, 10).totalElements()).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("라벨 이름에 검색어가 들어 있는 등록 요청만 조회한다")
+  void 검색어로_등록_요청을_좁힐_수_있다() {
+    BottleLabel talisker =
+        new BottleLabel(true, true, "Talisker 10 Year Old", "탈리스커 10년", "TALISKER", "", "", "");
+    VisionAnalysis first = analyses.save(analysis(VisionOutcome.NO_MATCH).label(talisker).build());
+    VisionAnalysis second = analyses.save(analysis(VisionOutcome.NO_MATCH).build());
+    requests.save(VisionRegistration.from(first));
+    requests.save(VisionRegistration.from(second));
+    entityManager.flush();
+    entityManager.clear();
+
+    VisionPage<VisionRegistration> found = requests.findPage("탈리스커", 0, 10);
+
+    assertThat(found.totalElements()).isEqualTo(1);
+    assertThat(found.content().get(0).getAnalysisId()).isEqualTo(first.getId());
+    assertThat(requests.findPage("", 0, 10).totalElements()).isEqualTo(2);
   }
 
   private static VisionAnalysis.VisionAnalysisBuilder analysis(VisionOutcome outcome) {

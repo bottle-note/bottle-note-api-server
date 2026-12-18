@@ -6,8 +6,9 @@ import app.bottlenote.global.security.SecurityContextUtil
 import app.bottlenote.user.exception.UserException
 import app.bottlenote.user.exception.UserExceptionCode
 import app.bottlenote.vision.controller.docs.AdminVisionApiDocs
-import app.bottlenote.vision.dto.request.AdminVisionPageRequest
+import app.bottlenote.vision.dto.request.AdminVisionAnalysisSearchRequest
 import app.bottlenote.vision.dto.request.AdminVisionRegistrationCreateRequest
+import app.bottlenote.vision.dto.request.AdminVisionRegistrationSearchRequest
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest
 import app.bottlenote.vision.exception.VisionException
 import app.bottlenote.vision.exception.VisionExceptionCode
@@ -67,8 +68,8 @@ class AdminVisionController(
 	@AdminVisionApiDocs.SearchAnalyses
 	@GetMapping("/analyses")
 	fun searchAnalyses(
-		@ParameterObject @ModelAttribute @Valid request: AdminVisionPageRequest
-	): ResponseEntity<GlobalResponse> = ResponseEntity.ok(queryService.searchAnalyses(request.page, request.size))
+		@ParameterObject @ModelAttribute @Valid request: AdminVisionAnalysisSearchRequest
+	): ResponseEntity<GlobalResponse> = ResponseEntity.ok(queryService.searchAnalyses(request.keyword, request.outcome, request.page, request.size))
 
 	@AdminVisionApiDocs.GetAnalysis
 	@GetMapping("/analyses/{analysisId}")
@@ -104,8 +105,8 @@ class AdminVisionController(
 	@AdminVisionApiDocs.SearchRegistrations
 	@GetMapping("/registration-requests")
 	fun searchRegistrations(
-		@ParameterObject @ModelAttribute @Valid request: AdminVisionPageRequest
-	): ResponseEntity<GlobalResponse> = ResponseEntity.ok(queryService.searchRegistrations(request.page, request.size))
+		@ParameterObject @ModelAttribute @Valid request: AdminVisionRegistrationSearchRequest
+	): ResponseEntity<GlobalResponse> = ResponseEntity.ok(queryService.searchRegistrations(request.keyword, request.page, request.size))
 
 	@AdminVisionApiDocs.GetRegistration
 	@GetMapping("/registration-requests/{registrationId}")

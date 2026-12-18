@@ -1,5 +1,6 @@
 package app.bottlenote.vision.fixture;
 
+import app.bottlenote.vision.domain.LabelKeyword;
 import app.bottlenote.vision.domain.VisionPage;
 import app.bottlenote.vision.domain.VisionRegistration;
 import app.bottlenote.vision.domain.VisionRegistrationRepository;
@@ -31,8 +32,12 @@ public class InMemoryVisionRegistrationRepository implements VisionRegistrationR
   }
 
   @Override
-  public VisionPage<VisionRegistration> findPage(int page, int size) {
-    List<VisionRegistration> newestFirst = new ArrayList<>(requests);
+  public VisionPage<VisionRegistration> findPage(String keyword, int page, int size) {
+    List<VisionRegistration> newestFirst =
+        new ArrayList<>(
+            requests.stream()
+                .filter(request -> LabelKeyword.matches(request.getLabel(), keyword))
+                .toList());
     newestFirst.sort((a, b) -> Long.compare(b.getId(), a.getId()));
     int from = (int) Math.min((long) page * size, newestFirst.size());
     int to = Math.min(from + size, newestFirst.size());
