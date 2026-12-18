@@ -48,8 +48,8 @@ data class AdminVisionLabelItem(
 
 @Schema(description = "단계별 결과와 소요 시간")
 data class AdminVisionStageItem(
-	@field:Schema(description = "분석 단계") val stage: VisionStage,
-	@field:Schema(description = "단계 결과") val outcome: StageOutcome,
+	@field:Schema(description = "분석 단계. 이 버전이 모르는 단계면 null이다", nullable = true) val stage: VisionStage?,
+	@field:Schema(description = "단계 결과. 이 버전이 모르는 결과면 null이다", nullable = true) val outcome: StageOutcome?,
 	@field:Schema(description = "소요 시간(ms)") val elapsedMs: Long
 ) {
 	companion object {
