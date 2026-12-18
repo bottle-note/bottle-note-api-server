@@ -426,6 +426,59 @@ class ProductMatcherTest {
         .isFalse();
   }
 
+  @Test
+  @DisplayName("판독한 한글 이름의 표기가 카탈로그와 조금 달라도 영문 이름이 같으면 제품을 확정한다")
+  void 판독한_한글_표기가_조금_달라도_제품을_확정한다() {
+    CandidateAlcohol corryvreckan = alcohol(464, "Ardbeg Corryvreckan", "아드벡 코리브라칸", null);
+    CandidateAlcohol askaig = alcohol(6060, "Port Askaig 8yo", "포트 애스케이그 8년", "8");
+    CandidateAlcohol bushmills = alcohol(4833, "Bushmills 12 yo", "부쉬밀 12년(구형)", "12");
+
+    assertThat(
+            ProductMatcher.rank(
+                    LabelEvidence.search(label("Ardbeg Corryvreckan", "아드벡 코리브레칸", "")),
+                    List.of(corryvreckan, alcohol(465, "Ardbeg Uigeadail", "아드벡 우가달", null)))
+                .products())
+        .containsExactly(corryvreckan);
+    assertThat(
+            ProductMatcher.rank(
+                    LabelEvidence.search(label("Port Askaig 8 Year Old", "포트 아스카이그 8년", "")),
+                    List.of(askaig))
+                .automatic())
+        .isTrue();
+    ProductMatch irish =
+        ProductMatcher.rank(
+            LabelEvidence.search(
+                label("Bushmills 12 Year Old Single Malt Irish Whiskey", "부쉬밀스 12년 아이리시 위스키", "")),
+            List.of(bushmills));
+    assertThat(irish.automatic()).isTrue();
+    assertThat(irish.products()).containsExactly(bushmills);
+  }
+
+  @Test
+  @DisplayName("한글 표기가 크게 다르거나 짧은 단어면 다른 제품으로 보고 확정하지 않는다")
+  void 한글_표기가_크게_다르거나_짧은_단어면_확정하지_않는다() {
+    CandidateAlcohol glenlivet = alcohol(900, "Glenlivet 12yo", "글렌리벳 12년", "12");
+    CandidateAlcohol peat = alcohol(901, "Lagavulin 11yo Sweet Peat", "라가불린 11년 스위트 피트", "11");
+
+    assertThat(LabelEvidence.similarHangulWord("글렌피딕", "글렌리벳")).isFalse();
+    assertThat(LabelEvidence.similarHangulWord("피트", "페트")).isFalse();
+    assertThat(LabelEvidence.similarHangulWord("코리브레칸", "코리브라칸")).isTrue();
+    assertThat(LabelEvidence.similarHangulWord("부쉬밀스", "부쉬밀")).isTrue();
+    assertThat(
+            ProductMatcher.rank(
+                    LabelEvidence.search(label("Glenlivet 12 Year Old", "글렌피딕 12년", "")),
+                    List.of(glenlivet))
+                .automatic())
+        .isFalse();
+    assertThat(
+            ProductMatcher.rank(
+                    LabelEvidence.search(
+                        label("Lagavulin 11 Year Old Sweet Peat", "라가불린 11년 스위트 페트", "")),
+                    List.of(peat))
+                .automatic())
+        .isFalse();
+  }
+
   static BottleLabel label(String english, String korean, String text) {
     return new BottleLabel(true, true, english, korean, text, null, null, null);
   }
