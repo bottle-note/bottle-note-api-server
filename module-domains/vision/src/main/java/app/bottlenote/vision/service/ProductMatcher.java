@@ -101,7 +101,7 @@ final class ProductMatcher {
         canConfirm
             && fullName
             && !target.conflicting()
-            && candidateWords.containsAll(productWords(name, candidateWords))
+            && coversName(candidateWords, name)
             && Objects.equals(search.ageYears(), target.ageYears())
             && Objects.equals(batch, target.batchNumber())
             && Objects.equals(cask, target.caskNumber())
@@ -119,13 +119,16 @@ final class ProductMatcher {
     return new Match(product, score, complete, ageTier);
   }
 
-  // 판독 모델이 영문명에 붙인 지역명은 카탈로그 이름에 없으면 제품을 가르는 근거로 보지 않는다
-  private static Set<String> productWords(Set<String> name, Set<String> candidateWords) {
-    var words = new HashSet<String>();
-    for (String word : name) {
-      if (candidateWords.contains(word) || !LabelEvidence.regionWord(word)) words.add(word);
-    }
-    return words;
+  // 판독한 이름의 단어가 모두 후보 이름에 있어야 한다. 판독 모델이 덧붙인 지역명은 후보 이름에 없으면 근거로 보지 않고,
+  // 모델이 옮겨 적은 한글 단어는 표기가 조금 달라도 같은 단어로 본다
+  private static boolean coversName(Set<String> candidateWords, Set<String> name) {
+    return name.stream()
+        .allMatch(
+            word ->
+                candidateWords.contains(word)
+                    || LabelEvidence.regionWord(word)
+                    || candidateWords.stream()
+                        .anyMatch(candidate -> LabelEvidence.similarHangulWord(word, candidate)));
   }
 
   /** 라벨 연수와 같으면 2, 어느 한쪽 연수를 모르면 1, 서로 다르면 0. */

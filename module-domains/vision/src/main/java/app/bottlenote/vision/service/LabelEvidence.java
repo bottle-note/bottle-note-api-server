@@ -81,9 +81,15 @@ final class LabelEvidence {
           "위스키",
           "구형",
           "신형");
-  // 스카치 생산 지역. 판독 이름에만 붙은 경우 확정 판단에서 뺀다. 제품명에 쓰이는 지명(skye 등)은 넣지 않는다
+  // 생산 지역과 원산지. 판독 이름에만 붙은 경우 확정 판단에서 뺀다. 제품명에 쓰이는 지명(skye 등)은 넣지 않는다
   private static final Set<String> REGION_WORDS =
       Set.of(
+          "irish",
+          "kentucky",
+          "tennessee",
+          "아이리시",
+          "켄터키",
+          "테네시",
           "islay",
           "highland",
           "highlands",
@@ -208,6 +214,50 @@ final class LabelEvidence {
 
   static boolean regionWord(String word) {
     return REGION_WORDS.contains(word);
+  }
+
+  /**
+   * 판독 모델이 옮겨 적은 한글 이름은 카탈로그와 표기가 조금씩 다르다(코리브레칸/코리브라칸). 3음절 이상의 한글 단어끼리 자모 편집 거리가 2 이하이면 같은 단어로 본다.
+   * 짧은 단어는 다른 제품과 섞이기 쉬워 정확히 같아야 한다.
+   */
+  static boolean similarHangulWord(String read, String catalog) {
+    if (read.equals(catalog)) return true;
+    if (read.length() < 3 || catalog.length() < 3 || !hangul(read) || !hangul(catalog)) {
+      return false;
+    }
+    return editDistance(jamo(read), jamo(catalog)) <= 2;
+  }
+
+  private static boolean hangul(String word) {
+    return word.chars().allMatch(c -> c >= 0xAC00 && c <= 0xD7A3);
+  }
+
+  private static String jamo(String word) {
+    var out = new StringBuilder();
+    for (char c : word.toCharArray()) {
+      int index = c - 0xAC00;
+      out.append((char) ('A' + index / (21 * 28))).append((char) ('a' + (index % (21 * 28)) / 28));
+      int last = index % 28;
+      if (last > 0) out.append((char) ('0' + last));
+    }
+    return out.toString();
+  }
+
+  private static int editDistance(String a, String b) {
+    int[] previous = new int[b.length() + 1];
+    int[] current = new int[b.length() + 1];
+    for (int j = 0; j <= b.length(); j++) previous[j] = j;
+    for (int i = 1; i <= a.length(); i++) {
+      current[0] = i;
+      for (int j = 1; j <= b.length(); j++) {
+        int replace = previous[j - 1] + (a.charAt(i - 1) == b.charAt(j - 1) ? 0 : 1);
+        current[j] = Math.min(replace, Math.min(previous[j], current[j - 1]) + 1);
+      }
+      int[] swap = previous;
+      previous = current;
+      current = swap;
+    }
+    return previous[b.length()];
   }
 
   static boolean identityWord(String word) {
