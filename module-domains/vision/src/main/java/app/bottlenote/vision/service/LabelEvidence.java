@@ -81,6 +81,21 @@ final class LabelEvidence {
           "위스키",
           "구형",
           "신형");
+  // 스카치 생산 지역. 판독 이름에만 붙은 경우 확정 판단에서 뺀다. 제품명에 쓰이는 지명(skye 등)은 넣지 않는다
+  private static final Set<String> REGION_WORDS =
+      Set.of(
+          "islay",
+          "highland",
+          "highlands",
+          "lowland",
+          "lowlands",
+          "campbeltown",
+          "island",
+          "islands",
+          "아일라",
+          "하이랜드",
+          "로우랜드",
+          "캠벨타운");
   private static final Set<String> EDITION_TERMS =
       Set.of(
           "oak",
@@ -189,6 +204,10 @@ final class LabelEvidence {
         title.conflicting() || (title.ageYears() != null && !catalogAge.equals(title.ageYears()));
     return new Identifiers(
         catalogAge, title.batchNumber(), title.caskNumber(), title.vintageYear(), conflicting);
+  }
+
+  static boolean regionWord(String word) {
+    return REGION_WORDS.contains(word);
   }
 
   static boolean identityWord(String word) {
