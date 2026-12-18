@@ -27,6 +27,24 @@ class VisionPropertiesTest {
     assertThat(properties.limits().adminWindow()).isEqualTo(Duration.ofDays(1));
     assertThat(properties.labelCache().ttl()).isEqualTo(Duration.ofDays(7));
     assertThat(properties.photoGate().rejectThreshold()).isNull();
+    assertThat(properties.photoGate().mode()).isEqualTo(VisionProperties.PhotoGate.Mode.RECORD);
+  }
+
+  @Test
+  @DisplayName("문지기 모드는 기준값이 있어야 기동하고 기록 모드는 기준값 없이 기동한다")
+  void 문지기_모드는_기준값이_필요하다() {
+    assertThatThrownBy(() -> bind(Map.of("bottlenote.vision.photo-gate.mode", "GATE")))
+        .isInstanceOf(BindException.class);
+
+    VisionProperties gate =
+        bind(
+            Map.of(
+                "bottlenote.vision.photo-gate.mode", "GATE",
+                "bottlenote.vision.photo-gate.reject-threshold", "0.8"));
+    assertThat(gate.photoGate().mode()).isEqualTo(VisionProperties.PhotoGate.Mode.GATE);
+    assertThat(gate.photoGate().rejectThreshold()).isEqualTo(0.8);
+    assertThat(bind(Map.of("bottlenote.vision.photo-gate.mode", "RECORD")).photoGate().mode())
+        .isEqualTo(VisionProperties.PhotoGate.Mode.RECORD);
   }
 
   @Test

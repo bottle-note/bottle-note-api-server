@@ -26,7 +26,8 @@ import org.springframework.stereotype.Component;
 /**
  * 판독 캐시 조회, 사진 판정, 라벨 판독 단계. 캐시에 결과가 있으면 모델을 호출하지 않는다.
  *
- * <p>판정 기준값이 없으면 판정은 기록만 하고 분석을 멈추지 않는다. 이때는 판정과 판독을 동시에 불러 판정을 기다리는 시간을 없앤다.
+ * <p>기록 모드(RECORD)에서는 판정을 기록만 하고 분석을 멈추지 않으므로 판정과 판독을 동시에 불러 판정을 기다리는 시간을 없앤다. 문지기 모드(GATE)에서는 판정을
+ * 먼저 부르고 기준값 이상이면 판독 없이 끝낸다.
  */
 @Component
 class LabelReadingStage {
@@ -84,7 +85,7 @@ class LabelReadingStage {
       trace.labelRead(cached.get(), true);
       return new Result.Read(cached.get());
     }
-    if (properties.photoGate().rejectThreshold() == null) {
+    if (!properties.photoGate().gating()) {
       return readWithGateAlongside(photo, key, trace);
     }
     Optional<VisionOutcome> stop = judge(photo, trace);
@@ -179,7 +180,8 @@ class LabelReadingStage {
   /** 기준값을 정하기 전에는 판정을 기록만 하고 판정 실패와 함께 항상 라벨 판독으로 넘긴다. */
   private Optional<VisionOutcome> stopOutcome(PhotoGateVerdict verdict) {
     Double threshold = properties.photoGate().rejectThreshold();
-    if (threshold == null
+    if (!properties.photoGate().gating()
+        || threshold == null
         || !(verdict instanceof PhotoGateVerdict.Judged judged)
         || judged.probability() < threshold) {
       return Optional.empty();

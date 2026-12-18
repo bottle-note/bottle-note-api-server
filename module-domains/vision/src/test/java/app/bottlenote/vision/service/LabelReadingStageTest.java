@@ -101,6 +101,29 @@ class LabelReadingStageTest {
     assertThat(result).isInstanceOf(LabelReadingStage.Result.Stopped.class);
   }
 
+  @Test
+  @DisplayName("기록 모드에서는 기준값을 넘는 판정이 나와도 멈추지 않고 판정과 판독을 동시에 부른다")
+  void 기록_모드에서는_판정으로_멈추지_않는다() {
+    PhotoGate rejecting =
+        photo -> {
+          arrive(bothStarted);
+          return new PhotoGateVerdict.Judged(PhotoGateChoice.NO_BOTTLE, 0.99, ModelUsage.none());
+        };
+    LabelReadingStage stage =
+        new LabelReadingStage(
+            new InMemoryLabelReadingCache(),
+            rejecting,
+            readerAt(bothStarted),
+            new VisionProperties(
+                new VisionProperties.Limits(2, Duration.ofMinutes(2), 100, Duration.ofDays(1)),
+                new VisionProperties.LabelCache(Duration.ofDays(7)),
+                new VisionProperties.PhotoGate(VisionProperties.PhotoGate.Mode.RECORD, 0.8)),
+            VisionPipeline.GATE_EXECUTOR);
+
+    assertThat(stage.read(PHOTO, new AnalysisTrace()))
+        .isInstanceOf(LabelReadingStage.Result.Read.class);
+  }
+
   private static LabelReadingStage stage(Double threshold, PhotoGate gate, LabelReader reader) {
     return new LabelReadingStage(
         new InMemoryLabelReadingCache(),
@@ -114,7 +137,9 @@ class LabelReadingStageTest {
     return new VisionProperties(
         new VisionProperties.Limits(2, Duration.ofMinutes(2), 100, Duration.ofDays(1)),
         new VisionProperties.LabelCache(Duration.ofDays(7)),
-        new VisionProperties.PhotoGate(threshold));
+        threshold == null
+            ? VisionProperties.PhotoGate.record()
+            : VisionProperties.PhotoGate.gate(threshold));
   }
 
   private static PhotoGate gateAt(CyclicBarrier barrier) {

@@ -39,7 +39,9 @@ final class VisionPipeline {
         new VisionProperties(
             new VisionProperties.Limits(2, Duration.ofMinutes(2), 100, Duration.ofDays(1)),
             new VisionProperties.LabelCache(Duration.ofDays(7)),
-            new VisionProperties.PhotoGate(gateRejectThreshold));
+            gateRejectThreshold == null
+                ? VisionProperties.PhotoGate.record()
+                : VisionProperties.PhotoGate.gate(gateRejectThreshold));
     service =
         new VisionAnalysisService(
             admission,
