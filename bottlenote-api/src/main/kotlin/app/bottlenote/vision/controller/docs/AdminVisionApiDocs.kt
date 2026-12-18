@@ -6,6 +6,7 @@ import app.bottlenote.vision.dto.response.AdminVisionAnalysisListItem
 import app.bottlenote.vision.dto.response.AdminVisionAnalysisResponse
 import app.bottlenote.vision.dto.response.AdminVisionLlmCallItem
 import app.bottlenote.vision.dto.response.AdminVisionRegistrationResponse
+import app.bottlenote.vision.dto.response.AdminVisionVerificationItem
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.media.ArraySchema
 import io.swagger.v3.oas.annotations.media.Content
@@ -152,6 +153,51 @@ object AdminVisionApiDocs {
 		]
 	)
 	annotation class GetLlmCalls
+
+	@Target(AnnotationTarget.FUNCTION)
+	@Retention(AnnotationRetention.RUNTIME)
+	@Operation(
+		summary = "분석 결과에 관리자 정답을 기록한다",
+		description = "정답 상태를 ALCOHOL(정답 주류 지정), NOT_LISTED(등록 안 된 술), UNUSABLE(분석에 맞지 않는 사진) 중 하나로 기록합니다. ALCOHOL이면 alcoholId가 필요하고, 다른 상태에는 alcoholId를 보내지 않습니다. 이미 있으면 덮어씁니다.",
+		responses = [
+			ApiResponse(
+				responseCode = "200",
+				description = "기록한 정답",
+				content = [Content(schema = Schema(implementation = AdminVisionVerificationItem::class))]
+			),
+			ApiResponse(
+				responseCode = "400",
+				description = "상태와 주류 ID의 조합이 맞지 않습니다(VERIFICATION_ALCOHOL_REQUIRED, VERIFICATION_ALCOHOL_NOT_ALLOWED) 또는 요청 값이 잘못되었습니다.",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			),
+			ApiResponse(
+				responseCode = "404",
+				description = "분석 기록이 없거나(ANALYSIS_NOT_FOUND) 정답 주류가 없습니다(VERIFICATION_ALCOHOL_NOT_FOUND).",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			)
+		]
+	)
+	annotation class Verify
+
+	@Target(AnnotationTarget.FUNCTION)
+	@Retention(AnnotationRetention.RUNTIME)
+	@Operation(
+		summary = "분석 결과의 관리자 정답을 지운다",
+		description = "기록한 정답을 지웁니다. 정답이 없어도 성공합니다.",
+		responses = [
+			ApiResponse(
+				responseCode = "200",
+				description = "지운 결과",
+				content = [Content(schema = Schema(implementation = AdminResultResponse::class))]
+			),
+			ApiResponse(
+				responseCode = "404",
+				description = "분석 기록이 없습니다(ANALYSIS_NOT_FOUND).",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			)
+		]
+	)
+	annotation class ClearVerification
 
 	@Target(AnnotationTarget.FUNCTION)
 	@Retention(AnnotationRetention.RUNTIME)

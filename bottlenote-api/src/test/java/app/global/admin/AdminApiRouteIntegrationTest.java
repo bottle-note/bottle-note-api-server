@@ -56,6 +56,8 @@ class AdminApiRouteIntegrationTest extends AdminApiIntegrationTestSupport {
           "GET /admin/api/v1/vision/analyses",
           "GET /admin/api/v1/vision/analyses/{analysisId}",
           "GET /admin/api/v1/vision/analyses/{analysisId}/llm-calls",
+          "PUT /admin/api/v1/vision/analyses/{analysisId}/verification",
+          "DELETE /admin/api/v1/vision/analyses/{analysisId}/verification",
           "GET /admin/api/v1/vision/registration-requests",
           "GET /admin/api/v1/vision/registration-requests/{registrationId}",
           "POST /admin/api/v1/vision/analyses consumes=multipart/form-data",
@@ -79,8 +81,8 @@ class AdminApiRouteIntegrationTest extends AdminApiIntegrationTestSupport {
   }
 
   @Test
-  @DisplayName("라벨 사진 분석 컨트롤러 라우트를 셀 때 /admin/api/v1 아래 8개이고 인증이 필요하다")
-  void vision_라우트는_admin_prefix_아래_8개다() {
+  @DisplayName("라벨 사진 분석 컨트롤러 라우트를 셀 때 /admin/api/v1 아래 10개이고 인증이 필요하다")
+  void vision_라우트는_admin_prefix_아래_10개다() {
     Set<String> visionRoutes = routesOf(AdminApiRouteIntegrationTest::isVisionController);
 
     assertThat(visionRoutes).isEqualTo(VISION_ROUTES);

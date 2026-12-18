@@ -6,6 +6,9 @@ import org.springframework.http.HttpStatus;
 public enum VisionExceptionCode implements ExceptionCode {
   ANALYSIS_NOT_FOUND(HttpStatus.NOT_FOUND, "분석 기록을 찾을 수 없습니다."),
   REGISTRATION_NOT_FOUND(HttpStatus.NOT_FOUND, "등록 요청을 찾을 수 없습니다."),
+  VERIFICATION_ALCOHOL_REQUIRED(HttpStatus.BAD_REQUEST, "정답 상태가 ALCOHOL이면 정답 주류를 지정해야 합니다."),
+  VERIFICATION_ALCOHOL_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "정답 주류는 정답 상태가 ALCOHOL일 때만 지정합니다."),
+  VERIFICATION_ALCOHOL_NOT_FOUND(HttpStatus.NOT_FOUND, "정답으로 지정한 주류를 찾을 수 없습니다."),
   REGISTRATION_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "주류를 찾지 못한 분석에만 등록을 요청할 수 있습니다."),
 
   // 업로드 요청 자체의 오류

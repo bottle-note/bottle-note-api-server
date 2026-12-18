@@ -634,6 +634,52 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 		}
 
 		@Test
+		@DisplayName("정답 주류를 기록하면 상세와 목록에 정답과 주류 이름이 나오고 지우면 사라진다")
+		fun verification() {
+			val alcohol = persistGlenAllachie()
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+			val id = analysisId(analyze())
+
+			val put = mockMvcTester.put().uri("/v1/vision/analyses/$id/verification")
+				.header("Authorization", "Bearer $accessToken").contentType(MediaType.APPLICATION_JSON)
+				.content("""{"status":"ALCOHOL","alcoholId":${alcohol.id}}""").exchange()
+			val detail = mockMvcTester.get().uri("/v1/vision/analyses/$id")
+				.header("Authorization", "Bearer $accessToken").exchange()
+			val list = mockMvcTester.get().uri("/v1/vision/analyses")
+				.header("Authorization", "Bearer $accessToken").exchange()
+
+			assertThat(put).hasStatusOk()
+			assertThat(json(put).path("data").path("status").asText()).isEqualTo("ALCOHOL")
+			assertThat(json(put).path("data").path("alcohol").path("korName").asText()).isEqualTo("글렌알라키 8년")
+			val verification = json(detail).path("data").path("verification")
+			assertThat(verification.path("alcohol").path("alcoholId").asLong()).isEqualTo(alcohol.id)
+			assertThat(verification.path("verifiedBy").asLong()).isEqualTo(admin.id)
+			assertThat(json(list).path("data").path(0).path("verification").path("status").asText()).isEqualTo("ALCOHOL")
+
+			val cleared = mockMvcTester.delete().uri("/v1/vision/analyses/$id/verification")
+				.header("Authorization", "Bearer $accessToken").exchange()
+			val after = mockMvcTester.get().uri("/v1/vision/analyses/$id")
+				.header("Authorization", "Bearer $accessToken").exchange()
+			assertThat(cleared).hasStatusOk()
+			assertThat(json(after).path("data").path("verification").isNull).isTrue()
+		}
+
+		@Test
+		@DisplayName("정답 상태와 주류가 맞지 않거나 주류·분석 기록이 없으면 정답 기록을 거절한다")
+		fun verificationRejectsInvalidInput() {
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+			val id = analysisId(analyze())
+			fun put(analysis: Long, body: String) = mockMvcTester.put().uri("/v1/vision/analyses/$analysis/verification")
+				.header("Authorization", "Bearer $accessToken").contentType(MediaType.APPLICATION_JSON).content(body).exchange()
+
+			assertError(put(id, """{"status":"ALCOHOL"}"""), 400, "VERIFICATION_ALCOHOL_REQUIRED")
+			assertError(put(id, """{"status":"NOT_LISTED","alcoholId":1}"""), 400, "VERIFICATION_ALCOHOL_NOT_ALLOWED")
+			assertError(put(id, """{"status":"ALCOHOL","alcoholId":999999}"""), 404, "VERIFICATION_ALCOHOL_NOT_FOUND")
+			assertError(put(999999, """{"status":"UNUSABLE"}"""), 404, "ANALYSIS_NOT_FOUND")
+			assertError(put(id, """{}"""), 400, INVALID_REQUEST)
+		}
+
+		@Test
 		@DisplayName("없는 분석 기록의 상세를 조회하면 404 ANALYSIS_NOT_FOUND로 응답한다")
 		fun detailNotFound() {
 			val result = mockMvcTester.get().uri("/v1/vision/analyses/404404")

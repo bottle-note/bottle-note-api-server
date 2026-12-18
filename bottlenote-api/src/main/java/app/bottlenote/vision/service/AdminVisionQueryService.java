@@ -5,6 +5,7 @@ import app.bottlenote.alcohols.facade.payload.AlcoholMatchTargetItem;
 import app.bottlenote.global.data.response.GlobalResponse;
 import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.domain.VisionPage;
+import app.bottlenote.vision.domain.VisionVerification;
 import app.bottlenote.vision.dto.response.AdminVisionAlcoholItem;
 import app.bottlenote.vision.dto.response.AdminVisionAnalysisDetailResponse;
 import app.bottlenote.vision.dto.response.AdminVisionAnalysisListItem;
@@ -12,6 +13,7 @@ import app.bottlenote.vision.dto.response.AdminVisionLabelItem;
 import app.bottlenote.vision.dto.response.AdminVisionLlmCallItem;
 import app.bottlenote.vision.dto.response.AdminVisionRegistrationResponse;
 import app.bottlenote.vision.dto.response.AdminVisionStageItem;
+import app.bottlenote.vision.dto.response.AdminVisionVerificationItem;
 import app.bottlenote.vision.dto.response.VisionAnalysisDetailItem;
 import app.bottlenote.vision.dto.response.VisionAnalysisSummaryItem;
 import java.util.List;
@@ -44,7 +46,11 @@ public class AdminVisionQueryService {
     Map<Long, AlcoholMatchTargetItem> alcohols =
         alcoholsOf(
             found.content().stream()
-                .flatMap(item -> alcoholIds(item.matchedAlcoholId(), item.candidateAlcoholIds())));
+                .flatMap(
+                    item ->
+                        Stream.concat(
+                            alcoholIds(item.matchedAlcoholId(), item.candidateAlcoholIds()),
+                            verifiedAlcoholId(item.verification()))));
     List<AdminVisionAnalysisListItem> items =
         found.content().stream()
             .map(
@@ -58,7 +64,8 @@ public class AdminVisionQueryService {
                         alcoholItem(alcohols, item.matchedAlcoholId()),
                         candidateItems(alcohols, item.outcome(), item.candidateAlcoholIds()),
                         item.elapsedMs(),
-                        item.createAt()))
+                        item.createAt(),
+                        verificationItem(alcohols, item.verification())))
             .toList();
     return GlobalResponse.fromPage(
         new PageImpl<>(items, PageRequest.of(found.page(), found.size()), found.totalElements()));
@@ -68,7 +75,10 @@ public class AdminVisionQueryService {
   public AdminVisionAnalysisDetailResponse getAnalysis(Long analysisId) {
     VisionAnalysisDetailItem detail = visionAnalysisQueryService.getDetail(analysisId);
     Map<Long, AlcoholMatchTargetItem> alcohols =
-        alcoholsOf(alcoholIds(detail.matchedAlcoholId(), detail.candidateAlcoholIds()));
+        alcoholsOf(
+            Stream.concat(
+                alcoholIds(detail.matchedAlcoholId(), detail.candidateAlcoholIds()),
+                verifiedAlcoholId(detail.verification())));
     return new AdminVisionAnalysisDetailResponse(
         detail.id(),
         photoUrlResolver.resolve(detail.photoObjectKey()),
@@ -90,7 +100,8 @@ public class AdminVisionQueryService {
         detail.inputTokens(),
         detail.outputTokens(),
         detail.elapsedMs(),
-        detail.createAt());
+        detail.createAt(),
+        verificationItem(alcohols, detail.verification()));
   }
 
   @Transactional(readOnly = true)
@@ -134,6 +145,30 @@ public class AdminVisionQueryService {
         alcoholId,
         target == null ? null : target.korName(),
         target == null ? null : target.engName());
+  }
+
+  public static AdminVisionVerificationItem verificationItem(
+      Map<Long, AlcoholMatchTargetItem> alcohols, VisionVerification verification) {
+    if (verification == null) {
+      return null;
+    }
+    return new AdminVisionVerificationItem(
+        verification.status(),
+        alcoholItem(alcohols, verification.alcoholId()),
+        verification.verifiedBy(),
+        verification.verifiedAt());
+  }
+
+  /** 정답을 기록한 직후 응답에 쓴다. */
+  @Transactional(readOnly = true)
+  public AdminVisionVerificationItem verificationItem(VisionVerification verification) {
+    return verificationItem(alcoholsOf(verifiedAlcoholId(verification)), verification);
+  }
+
+  private static Stream<Long> verifiedAlcoholId(VisionVerification verification) {
+    return verification == null || verification.alcoholId() == null
+        ? Stream.empty()
+        : Stream.of(verification.alcoholId());
   }
 
   private static Stream<Long> alcoholIds(Long matchedId, List<Long> candidateIds) {

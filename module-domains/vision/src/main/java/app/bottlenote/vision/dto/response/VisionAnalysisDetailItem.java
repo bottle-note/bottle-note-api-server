@@ -6,6 +6,7 @@ import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.StageRecord;
+import app.bottlenote.vision.domain.VisionVerification;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -37,7 +38,8 @@ public record VisionAnalysisDetailItem(
     Integer inputTokens,
     Integer outputTokens,
     int elapsedMs,
-    LocalDateTime createAt) {
+    LocalDateTime createAt,
+    VisionVerification verification) {
 
   public VisionAnalysisDetailItem {
     candidateAlcoholIds =

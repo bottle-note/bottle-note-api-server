@@ -4,6 +4,7 @@ import app.bottlenote.vision.constant.VisionFailureReason;
 import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.BottleLabel;
+import app.bottlenote.vision.domain.VisionVerification;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -23,7 +24,8 @@ public record VisionAnalysisSummaryItem(
     Long matchedAlcoholId,
     List<Long> candidateAlcoholIds,
     int elapsedMs,
-    LocalDateTime createAt) {
+    LocalDateTime createAt,
+    VisionVerification verification) {
 
   public VisionAnalysisSummaryItem {
     candidateAlcoholIds =

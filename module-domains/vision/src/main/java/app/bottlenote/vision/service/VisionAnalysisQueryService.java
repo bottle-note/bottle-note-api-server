@@ -57,7 +57,8 @@ public class VisionAnalysisQueryService {
         analysis.getMatchedAlcoholId(),
         analysis.getCandidateAlcoholIds(),
         analysis.getElapsedMs(),
-        analysis.getCreateAt());
+        analysis.getCreateAt(),
+        analysis.verification());
   }
 
   private static VisionAnalysisDetailItem toDetail(VisionAnalysis analysis) {
@@ -82,6 +83,7 @@ public class VisionAnalysisQueryService {
         analysis.getInputTokens(),
         analysis.getOutputTokens(),
         analysis.getElapsedMs(),
-        analysis.getCreateAt());
+        analysis.getCreateAt(),
+        analysis.verification());
   }
 }

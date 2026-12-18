@@ -2,6 +2,7 @@ package app.bottlenote.vision.dto.response
 
 import app.bottlenote.vision.constant.PhotoGateChoice
 import app.bottlenote.vision.constant.StageOutcome
+import app.bottlenote.vision.constant.VerificationStatus
 import app.bottlenote.vision.constant.VisionFailureReason
 import app.bottlenote.vision.constant.VisionOutcome
 import app.bottlenote.vision.constant.VisionStage
@@ -81,7 +82,8 @@ data class AdminVisionAnalysisListItem(
 	@field:Schema(description = "자동 확정한 주류") val alcohol: AdminVisionAlcoholItem?,
 	@field:Schema(description = "순위대로 나열한 후보") val candidates: List<AdminVisionAlcoholItem>,
 	@field:Schema(description = "전체 소요 시간(ms)") val elapsedMs: Int,
-	@field:Schema(description = "분석 시각") val createAt: LocalDateTime?
+	@field:Schema(description = "분석 시각") val createAt: LocalDateTime?,
+	@field:Schema(description = "관리자 정답. 기록하지 않았으면 null", nullable = true) val verification: AdminVisionVerificationItem?
 )
 
 @Schema(description = "분석 기록 상세")
@@ -106,7 +108,8 @@ data class AdminVisionAnalysisDetailResponse(
 	@field:Schema(description = "입력 토큰 수") val inputTokens: Int?,
 	@field:Schema(description = "출력 토큰 수") val outputTokens: Int?,
 	@field:Schema(description = "전체 소요 시간(ms)") val elapsedMs: Int,
-	@field:Schema(description = "분석 시각") val createAt: LocalDateTime?
+	@field:Schema(description = "분석 시각") val createAt: LocalDateTime?,
+	@field:Schema(description = "관리자 정답. 기록하지 않았으면 null", nullable = true) val verification: AdminVisionVerificationItem?
 )
 
 @Schema(description = "주류 등록 요청")
@@ -153,3 +156,11 @@ data class AdminVisionLlmCallItem(
 		)
 	}
 }
+
+@Schema(description = "관리자가 남긴 정답")
+data class AdminVisionVerificationItem(
+	@field:Schema(description = "정답 상태(ALCOHOL: 정답 주류 지정, NOT_LISTED: 등록 안 된 술, UNUSABLE: 분석에 맞지 않는 사진)") val status: VerificationStatus,
+	@field:Schema(description = "정답 주류. status가 ALCOHOL일 때만 있다", nullable = true) val alcohol: AdminVisionAlcoholItem?,
+	@field:Schema(description = "정답을 기록한 관리자 ID", nullable = true) val verifiedBy: Long?,
+	@field:Schema(description = "정답을 기록한 일시", nullable = true) val verifiedAt: LocalDateTime?
+)

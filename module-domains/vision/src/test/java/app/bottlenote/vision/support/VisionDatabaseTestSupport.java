@@ -28,6 +28,7 @@ public abstract class VisionDatabaseTestSupport {
   // 컨테이너 초기화는 파일 이름 순으로 실행되므로 버전 순서와 같다
   private static final String MIGRATION = "V33__add_vision_analysis.sql";
   private static final String LLM_CALLS_MIGRATION = "V34__add_vision_llm_calls.sql";
+  private static final String VERIFICATION_MIGRATION = "V35__add_vision_verification.sql";
 
   // 테스트 클래스마다 멈추면 캐시된 컨텍스트가 옛 포트를 가리키므로 JVM에서 한 번만 띄운다
   @ServiceConnection
@@ -44,7 +45,11 @@ public abstract class VisionDatabaseTestSupport {
           .withCopyFileToContainer(
               MountableFile.forHostPath(
                   Path.of(System.getProperty("vision.migration.dir"), LLM_CALLS_MIGRATION)),
-              "/docker-entrypoint-initdb.d/" + LLM_CALLS_MIGRATION);
+              "/docker-entrypoint-initdb.d/" + LLM_CALLS_MIGRATION)
+          .withCopyFileToContainer(
+              MountableFile.forHostPath(
+                  Path.of(System.getProperty("vision.migration.dir"), VERIFICATION_MIGRATION)),
+              "/docker-entrypoint-initdb.d/" + VERIFICATION_MIGRATION);
 
   static {
     MYSQL.start();

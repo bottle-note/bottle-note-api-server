@@ -9,6 +9,7 @@ import app.bottlenote.vision.controller.docs.AdminVisionApiDocs
 import app.bottlenote.vision.dto.request.AdminVisionAnalysisSearchRequest
 import app.bottlenote.vision.dto.request.AdminVisionRegistrationCreateRequest
 import app.bottlenote.vision.dto.request.AdminVisionRegistrationSearchRequest
+import app.bottlenote.vision.dto.request.AdminVisionVerificationRequest
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest
 import app.bottlenote.vision.exception.VisionException
 import app.bottlenote.vision.exception.VisionExceptionCode
@@ -17,6 +18,7 @@ import app.bottlenote.vision.service.AdminVisionResultConverter
 import app.bottlenote.vision.service.VisionAnalysisRecordService
 import app.bottlenote.vision.service.VisionAnalysisService
 import app.bottlenote.vision.service.VisionRegistrationService
+import app.bottlenote.vision.service.VisionVerificationService
 import io.swagger.v3.oas.annotations.Parameter
 import jakarta.validation.Valid
 import org.springdoc.core.annotations.ParameterObject
@@ -27,6 +29,7 @@ import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.ModelAttribute
 import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestPart
@@ -47,7 +50,8 @@ class AdminVisionController(
 	private val visionAnalysisRecordService: VisionAnalysisRecordService,
 	private val visionRegistrationService: VisionRegistrationService,
 	private val resultConverter: AdminVisionResultConverter,
-	private val queryService: AdminVisionQueryService
+	private val queryService: AdminVisionQueryService,
+	private val visionVerificationService: VisionVerificationService
 ) {
 	@AdminVisionApiDocs.CreateAnalysis
 	@PostMapping("/analyses", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
@@ -82,6 +86,32 @@ class AdminVisionController(
 	fun getLlmCalls(
 		@PathVariable analysisId: Long
 	): ResponseEntity<GlobalResponse> = GlobalResponse.ok(queryService.getLlmCalls(analysisId))
+
+	@AdminVisionApiDocs.Verify
+	@PutMapping("/analyses/{analysisId}/verification")
+	fun verify(
+		@PathVariable analysisId: Long,
+		@RequestBody @Valid request: AdminVisionVerificationRequest
+	): ResponseEntity<GlobalResponse> {
+		val verification = visionVerificationService.verify(analysisId, request.status!!, request.alcoholId, requiredAdminId())
+		return GlobalResponse.ok(queryService.verificationItem(verification))
+	}
+
+	@AdminVisionApiDocs.ClearVerification
+	@DeleteMapping("/analyses/{analysisId}/verification")
+	fun clearVerification(
+		@PathVariable analysisId: Long
+	): ResponseEntity<GlobalResponse> {
+		visionVerificationService.clear(analysisId)
+		return GlobalResponse.ok(
+			AdminResultResponse(
+				"VERIFICATION_CLEARED",
+				"분석 기록의 정답을 지웠습니다.",
+				analysisId,
+				LocalDateTime.now().format(RESPONSE_AT)
+			)
+		)
+	}
 
 	@AdminVisionApiDocs.DeleteAnalysis
 	@DeleteMapping("/analyses/{analysisId}")

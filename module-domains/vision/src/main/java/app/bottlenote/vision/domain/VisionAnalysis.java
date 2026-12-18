@@ -2,6 +2,7 @@ package app.bottlenote.vision.domain;
 
 import app.bottlenote.common.domain.BaseTimeEntity;
 import app.bottlenote.vision.constant.PhotoGateChoice;
+import app.bottlenote.vision.constant.VerificationStatus;
 import app.bottlenote.vision.constant.VisionFailureReason;
 import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.constant.VisionStage;
@@ -15,6 +16,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -100,6 +102,23 @@ public class VisionAnalysis extends BaseTimeEntity {
   @Column(name = "llm_calls", columnDefinition = "json")
   private List<LlmCall> llmCalls;
 
+  @Comment("관리자 정답 상태")
+  @Enumerated(EnumType.STRING)
+  @Column(name = "verified_status", length = 30)
+  private VerificationStatus verifiedStatus;
+
+  @Comment("관리자가 지정한 정답 주류 ID")
+  @Column(name = "verified_alcohol_id")
+  private Long verifiedAlcoholId;
+
+  @Comment("정답을 기록한 관리자 ID")
+  @Column(name = "verified_by")
+  private Long verifiedBy;
+
+  @Comment("정답을 기록한 일시")
+  @Column(name = "verified_at")
+  private LocalDateTime verifiedAt;
+
   @Column(name = "model", length = 100)
   private String model;
 
@@ -111,4 +130,27 @@ public class VisionAnalysis extends BaseTimeEntity {
 
   @Column(name = "elapsed_ms", nullable = false)
   private Integer elapsedMs;
+
+  /** 관리자 정답을 기록한다. 이미 있으면 덮어쓴다. 상태와 정답 주류의 조합은 호출하는 서비스가 검증한다. */
+  public void verify(
+      VerificationStatus status, Long alcoholId, Long adminId, LocalDateTime verifiedAt) {
+    this.verifiedStatus = status;
+    this.verifiedAlcoholId = alcoholId;
+    this.verifiedBy = adminId;
+    this.verifiedAt = verifiedAt;
+  }
+
+  public void clearVerification() {
+    this.verifiedStatus = null;
+    this.verifiedAlcoholId = null;
+    this.verifiedBy = null;
+    this.verifiedAt = null;
+  }
+
+  /** 관리자 정답. 기록하지 않았으면 비어 있다. */
+  public VisionVerification verification() {
+    return verifiedStatus == null
+        ? null
+        : new VisionVerification(verifiedStatus, verifiedAlcoholId, verifiedBy, verifiedAt);
+  }
 }

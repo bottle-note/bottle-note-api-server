@@ -1,5 +1,6 @@
 package app.bottlenote.vision.dto.request
 
+import app.bottlenote.vision.constant.VerificationStatus
 import app.bottlenote.vision.constant.VisionOutcome
 import io.swagger.v3.oas.annotations.media.Schema
 import jakarta.validation.constraints.AssertTrue
@@ -56,3 +57,12 @@ data class AdminVisionRegistrationSearchRequest(
 	val isOffsetWithinRange: Boolean
 		get() = page.toLong() * size <= Int.MAX_VALUE
 }
+
+@Schema(description = "분석 결과의 관리자 정답")
+data class AdminVisionVerificationRequest(
+	@field:NotNull
+	@field:Schema(description = "정답 상태(ALCOHOL, NOT_LISTED, UNUSABLE)", requiredMode = Schema.RequiredMode.REQUIRED)
+	val status: VerificationStatus?,
+	@field:Schema(description = "정답 주류 ID. status가 ALCOHOL일 때만 보낸다")
+	val alcoholId: Long? = null
+)
