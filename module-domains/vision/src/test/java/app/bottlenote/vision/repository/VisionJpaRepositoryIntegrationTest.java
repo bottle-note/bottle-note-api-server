@@ -71,6 +71,29 @@ class VisionJpaRepositoryIntegrationTest extends VisionDatabaseTestSupport {
   }
 
   @Test
+  @DisplayName("이후 버전이 남긴 모르는 단계 값이 있어도 기록을 읽고 그 단계는 비워 둔다")
+  void 모르는_단계_값이_있어도_기록을_읽는다() {
+    Long id = analyses.save(analysis(VisionOutcome.CANDIDATES).build()).getId();
+    entityManager.flush();
+    entityManager
+        .createNativeQuery("UPDATE vision_analyses SET stages = :stages WHERE id = :id")
+        .setParameter(
+            "stages",
+            "[{\"stage\":\"LABEL_READING\",\"outcome\":\"COMPLETED\",\"elapsedMs\":1200},"
+                + "{\"stage\":\"FUTURE_STAGE\",\"outcome\":\"FUTURE_OUTCOME\",\"elapsedMs\":30}]")
+        .setParameter("id", id)
+        .executeUpdate();
+    entityManager.clear();
+
+    VisionAnalysis found = analyses.findById(id).orElseThrow();
+
+    assertThat(found.getStages())
+        .containsExactly(
+            new StageRecord(VisionStage.LABEL_READING, StageOutcome.COMPLETED, 1200),
+            new StageRecord(null, null, 30));
+  }
+
+  @Test
   @DisplayName("실패 기록은 실패 단계와 사유를 저장한다")
   void 실패_기록을_저장할_수_있다() {
     Long id =

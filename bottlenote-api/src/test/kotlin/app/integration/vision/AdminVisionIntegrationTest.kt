@@ -578,6 +578,29 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 		}
 
 		@Test
+		@DisplayName("이후 버전이 남긴 모르는 단계가 있어도 목록과 상세는 200으로 응답하고 그 단계 값은 null이다")
+		fun unknownStageIsReadable() {
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+			val id = analysisId(analyze())
+			jdbcTemplate.update(
+				"UPDATE vision_analyses SET stages = JSON_ARRAY_APPEND(stages, '$', CAST('{\"stage\":\"FUTURE_STAGE\",\"outcome\":\"FUTURE_OUTCOME\",\"elapsedMs\":5}' AS JSON)) WHERE id = ?",
+				id
+			)
+
+			val detail = mockMvcTester.get().uri("/v1/vision/analyses/$id")
+				.header("Authorization", "Bearer $accessToken").exchange()
+			val list = mockMvcTester.get().uri("/v1/vision/analyses")
+				.header("Authorization", "Bearer $accessToken").exchange()
+
+			assertThat(detail).hasStatusOk()
+			assertThat(list).hasStatusOk()
+			val last = json(detail).path("data").path("stages").last()
+			assertThat(last.path("stage").isNull).isTrue()
+			assertThat(last.path("outcome").isNull).isTrue()
+			assertThat(last.path("elapsedMs").asLong()).isEqualTo(5)
+		}
+
+		@Test
 		@DisplayName("없는 분석 기록의 상세를 조회하면 404 ANALYSIS_NOT_FOUND로 응답한다")
 		fun detailNotFound() {
 			val result = mockMvcTester.get().uri("/v1/vision/analyses/404404")
