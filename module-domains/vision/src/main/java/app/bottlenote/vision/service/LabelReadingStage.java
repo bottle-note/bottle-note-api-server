@@ -1,6 +1,5 @@
 package app.bottlenote.vision.service;
 
-import app.bottlenote.vision.config.VisionConfiguration;
 import app.bottlenote.vision.config.VisionProperties;
 import app.bottlenote.vision.constant.StageOutcome;
 import app.bottlenote.vision.constant.VisionOutcome;
@@ -17,10 +16,11 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.slf4j.MDC;
-import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -30,18 +30,33 @@ import org.springframework.stereotype.Component;
  */
 @Component
 class LabelReadingStage {
+  // Executor 빈으로 등록하면 Spring Boot가 기본 비동기 실행기를 만들지 않으므로 이 단계 안에 둔다.
+  // 모델 응답을 기다리는 일이라 가상 스레드로 실행하며 동시 분석 수는 기존 한도가 막는다
+  private static final Executor PHOTO_GATE_THREADS =
+      Executors.newThreadPerTaskExecutor(
+          Thread.ofVirtual().name("vision-photo-gate-", 0).factory());
+
   private final LabelReadingCache labelReadingCache;
   private final PhotoGate photoGate;
   private final LabelReader labelReader;
   private final VisionProperties properties;
   private final Executor photoGateExecutor;
 
+  @Autowired
+  LabelReadingStage(
+      LabelReadingCache labelReadingCache,
+      PhotoGate photoGate,
+      LabelReader labelReader,
+      VisionProperties properties) {
+    this(labelReadingCache, photoGate, labelReader, properties, PHOTO_GATE_THREADS);
+  }
+
   LabelReadingStage(
       LabelReadingCache labelReadingCache,
       PhotoGate photoGate,
       LabelReader labelReader,
       VisionProperties properties,
-      @Qualifier(VisionConfiguration.PHOTO_GATE_EXECUTOR) Executor photoGateExecutor) {
+      Executor photoGateExecutor) {
     this.labelReadingCache = labelReadingCache;
     this.photoGate = photoGate;
     this.labelReader = labelReader;
