@@ -27,8 +27,13 @@ final class AnalysisTrace {
   <T> T run(VisionStage stage, Supplier<T> work, Function<T, StageOutcome> outcome) {
     long started = System.nanoTime();
     T result = work.get();
-    stages.add(new StageRecord(stage, outcome.apply(result), elapsedSince(started)));
+    record(stage, outcome.apply(result), elapsedSince(started));
     return result;
+  }
+
+  /** 따로 잰 단계 결과를 기록한다. 기록 순서가 단계 목록의 순서다. 분석을 처리하는 스레드에서만 호출한다. */
+  void record(VisionStage stage, StageOutcome outcome, long elapsedMs) {
+    stages.add(new StageRecord(stage, outcome, elapsedMs));
   }
 
   void photo(String fingerprint) {
