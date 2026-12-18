@@ -100,7 +100,7 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
         new VisionProperties(
             new VisionProperties.Limits(2, Duration.ofMinutes(2), 3, Duration.ofDays(1)),
             new VisionProperties.LabelCache(Duration.ofDays(7)),
-            new VisionProperties.PhotoGate(null));
+            VisionProperties.PhotoGate.record());
     transaction = new TransactionTemplate(transactionManager);
     admission = new RedisAnalysisAdmission(redisTemplate, properties);
     recordService =

@@ -20,6 +20,8 @@ decision:
     api-key: ${JEV_API_KEY:}
   openai:
     api-key: ${OPENAI_API_KEY:}
+    # 사진 판정은 보통 0.5초 안에 끝난다(개발 서버 실측 중앙값 0.48초, 최대 2.1초). 늘어진 응답이 분석 전체를 붙잡지 않도록 짧게 둔다
+    read-timeout: ${DECISION_OPENAI_READ_TIMEOUT:5s}
 
 # Image Reading - OpenAI Responses API로 이미지를 구조화된 JSON으로 판독한다. 키가 없으면 호출 시 NOT_CONFIGURED 실패를 반환한다
 imagereading:

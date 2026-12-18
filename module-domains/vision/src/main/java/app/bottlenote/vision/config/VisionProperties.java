@@ -51,15 +51,42 @@ public record VisionProperties(
   }
 
   /**
-   * @param rejectThreshold 병 없음이나 판독 불가 판정을 받아들여 분석을 끝내는 최소 확률. 비어 있으면 판정을 기록만 하고 항상 라벨 판독으로 넘긴다
+   * @param mode 판정을 어떻게 쓰는지. 기본은 기록만 하는 RECORD다
+   * @param rejectThreshold 병 없음이나 판독 불가 판정을 받아들여 분석을 끝내는 최소 확률. GATE 모드에서만 쓰며 GATE 모드에는 반드시 있어야 한다
    */
-  public record PhotoGate(Double rejectThreshold) {
+  public record PhotoGate(@DefaultValue("RECORD") Mode mode, Double rejectThreshold) {
+
+    public enum Mode {
+      /** 판정을 기록만 하고 분석을 멈추지 않는다. 판정과 라벨 판독을 동시에 부른다. */
+      RECORD,
+      /** 판정을 먼저 부르고 기준값 이상의 병 없음·판독 불가 판정이면 라벨 판독 없이 끝낸다. */
+      GATE
+    }
 
     public PhotoGate {
+      if (mode == null) {
+        mode = Mode.RECORD;
+      }
       // NaN은 비교가 모두 거짓이므로 범위 안의 조건으로 검사한다
       if (rejectThreshold != null && !(rejectThreshold > 0 && rejectThreshold <= 1)) {
         throw new IllegalArgumentException("photo-gate.reject-threshold는 0 초과 1 이하여야 합니다");
       }
+      // 기준값이 비어 조용히 기록 모드로 돌지 않도록 문지기 모드는 기준값을 요구한다
+      if (mode == Mode.GATE && rejectThreshold == null) {
+        throw new IllegalArgumentException("photo-gate.mode가 GATE이면 reject-threshold가 필요합니다");
+      }
+    }
+
+    public static PhotoGate record() {
+      return new PhotoGate(Mode.RECORD, null);
+    }
+
+    public static PhotoGate gate(double rejectThreshold) {
+      return new PhotoGate(Mode.GATE, rejectThreshold);
+    }
+
+    public boolean gating() {
+      return mode == Mode.GATE;
     }
   }
 

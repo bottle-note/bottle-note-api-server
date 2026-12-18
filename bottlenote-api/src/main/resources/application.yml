@@ -86,7 +86,9 @@ bottlenote:
     label-cache:
       ttl: ${VISION_LABEL_CACHE_TTL:7d}
     photo-gate:
-      # 비우면 사진 판정을 기록만 하고 항상 라벨 판독으로 넘긴다
+      # RECORD: 판정을 기록만 하고 판독과 동시에 부른다. GATE: 판정을 먼저 부르고 기준값 이상의 병 없음·판독 불가면 판독 없이 끝낸다
+      mode: ${VISION_GATE_MODE:RECORD}
+      # GATE 모드에서만 쓰며 GATE 모드에는 반드시 있어야 한다
       reject-threshold: ${VISION_GATE_REJECT_THRESHOLD:}
   # admin 방문자 통계에서 제외할 트래픽 (기존 admin 앱 값)
   statistics:
