@@ -38,23 +38,30 @@ public class DecisionPhotoGate implements PhotoGate {
         decisionClient.evaluate(DecisionRequest.of(photo, QUESTION_KEY, question));
     return switch (result) {
       case DecisionResult.Failure failure ->
-          new PhotoGateVerdict.Unavailable(failure.type().name(), ModelUsage.none());
+          new PhotoGateVerdict.Unavailable(
+              failure.type().name(),
+              ModelUsage.none(),
+              Exchanges.decisionFailure(question, failure));
       case DecisionResult.Success success -> toVerdict(success);
     };
   }
 
-  private static PhotoGateVerdict toVerdict(DecisionResult.Success success) {
+  private PhotoGateVerdict toVerdict(DecisionResult.Success success) {
     ModelUsage usage =
         new ModelUsage(success.usage().inputTokens(), success.usage().outputTokens());
     if (!(success.answers().get(QUESTION_KEY) instanceof DecisionAnswer.Choice answer)
         || !isKnownChoice(answer.choice())
         || !isProbability(answer.probabilities().get(answer.choice()))) {
-      return new PhotoGateVerdict.Unavailable("INVALID_ANSWER", usage);
+      return new PhotoGateVerdict.Unavailable(
+          "INVALID_ANSWER",
+          usage,
+          Exchanges.decision(question, QUESTION_KEY, success, "INVALID_ANSWER"));
     }
     return new PhotoGateVerdict.Judged(
         PhotoGateChoice.valueOf(answer.choice()),
         answer.probabilities().get(answer.choice()),
-        usage);
+        usage,
+        Exchanges.decision(question, QUESTION_KEY, success, null));
   }
 
   private static boolean isProbability(Double value) {

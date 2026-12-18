@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import app.bottlenote.vision.constant.VisionFailureReason;
 import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.LabelReading;
+import app.bottlenote.vision.domain.LlmExchange;
 import app.bottlenote.vision.domain.ModelUsage;
 import app.external.imagereading.dto.request.ImageReadingRequest;
 import app.external.imagereading.dto.response.ImageReadingFailureType;
@@ -72,11 +73,19 @@ class ImageReadingLabelReaderTest {
     assertThat(request.schemaName()).isEqualTo("bottle_label");
     assertThat(request.instructions()).startsWith("사진 속 주류 병의 라벨을 판독합니다.");
     assertThat(reading)
+        .usingRecursiveComparison()
+        .ignoringFields("exchange")
         .isEqualTo(
             new LabelReading.Read(
                 new BottleLabel(true, false, "", "", "", "", "", ""),
                 FakeImageReadingClient.DEFAULT_MODEL,
                 new ModelUsage(100, 20)));
+    LlmExchange exchange = ((LabelReading.Read) reading).exchange();
+    assertThat(exchange.model()).isEqualTo(FakeImageReadingClient.DEFAULT_MODEL);
+    assertThat(exchange.instructions()).isEqualTo(request.instructions());
+    assertThat(exchange.promptVersion()).isEqualTo(reader.promptVersion());
+    assertThat(exchange.output()).contains("\"labelLegible\":false");
+    assertThat(exchange.failure()).isNull();
   }
 
   @ParameterizedTest(name = "{0} -> {1}")
@@ -95,7 +104,12 @@ class ImageReadingLabelReaderTest {
 
     assertThat(reader.read(PHOTO))
         .isInstanceOfSatisfying(
-            LabelReading.Failed.class, failed -> assertThat(failed.reason()).isEqualTo(reason));
+            LabelReading.Failed.class,
+            failed -> {
+              assertThat(failed.reason()).isEqualTo(reason);
+              assertThat(failed.exchange().failure()).startsWith(type.name());
+              assertThat(failed.exchange().output()).isNull();
+            });
   }
 
   @Test

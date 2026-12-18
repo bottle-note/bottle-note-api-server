@@ -95,6 +95,11 @@ public class VisionAnalysis extends BaseTimeEntity {
   @Column(name = "stages", nullable = false, columnDefinition = "json")
   private List<StageRecord> stages;
 
+  @Comment("LLM 호출별 요청과 응답")
+  @Type(JsonType.class)
+  @Column(name = "llm_calls", columnDefinition = "json")
+  private List<LlmCall> llmCalls;
+
   @Column(name = "model", length = 100)
   private String model;
 

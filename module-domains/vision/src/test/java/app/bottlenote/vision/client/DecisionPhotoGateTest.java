@@ -45,8 +45,16 @@ class DecisionPhotoGateTest {
         .containsOnlyKeys("READY", "NO_BOTTLE", "UNREADABLE_LABEL", "UNCERTAIN");
     assertThat(question.instructions()).startsWith("사진 속 주류 병에서 제품 검색에 사용할 라벨 단서를");
     assertThat(verdict)
+        .usingRecursiveComparison()
+        .ignoringFields("exchange")
         .isEqualTo(
             new PhotoGateVerdict.Judged(PhotoGateChoice.NO_BOTTLE, 0.95, new ModelUsage(40, 2)));
+    assertThat(verdict.exchange().choice()).isEqualTo("NO_BOTTLE");
+    assertThat(verdict.exchange().probabilities()).containsEntry("NO_BOTTLE", 0.95);
+    assertThat(verdict.exchange().options())
+        .containsOnlyKeys("READY", "NO_BOTTLE", "UNREADABLE_LABEL", "UNCERTAIN");
+    assertThat(verdict.exchange().instructions()).isEqualTo(question.instructions());
+    assertThat(verdict.exchange().model()).isEqualTo("decision-model");
   }
 
   @Test
@@ -55,6 +63,8 @@ class DecisionPhotoGateTest {
     client.willReturn(DecisionResult.Failure.of(DecisionFailureType.TIMEOUT, "timeout"));
 
     assertThat(gate.judge(PHOTO))
+        .usingRecursiveComparison()
+        .ignoringFields("exchange")
         .isEqualTo(new PhotoGateVerdict.Unavailable("TIMEOUT", ModelUsage.none()));
   }
 
@@ -77,6 +87,8 @@ class DecisionPhotoGateTest {
     client.willReturn(success("NO_BOTTLE", Map.of("NO_BOTTLE", probability)));
 
     assertThat(gate.judge(PHOTO))
+        .usingRecursiveComparison()
+        .ignoringFields("exchange")
         .isEqualTo(new PhotoGateVerdict.Unavailable("INVALID_ANSWER", new ModelUsage(40, 2)));
   }
 
@@ -84,6 +96,8 @@ class DecisionPhotoGateTest {
   @DisplayName("결과를 정하지 않은 결정 모델은 NOT_CONFIGURED로 판정 불가가 된다")
   void 미설정_결정_모델은_판정_불가다() {
     assertThat(new DecisionPhotoGate(new FakeDecisionClient(), prompt()).judge(PHOTO))
+        .usingRecursiveComparison()
+        .ignoringFields("exchange")
         .isEqualTo(new PhotoGateVerdict.Unavailable("NOT_CONFIGURED", ModelUsage.none()));
   }
 

@@ -6,6 +6,7 @@ import app.bottlenote.vision.constant.VisionFailureReason
 import app.bottlenote.vision.constant.VisionOutcome
 import app.bottlenote.vision.constant.VisionStage
 import app.bottlenote.vision.domain.BottleLabel
+import app.bottlenote.vision.domain.LlmCall
 import app.bottlenote.vision.domain.StageRecord
 import io.swagger.v3.oas.annotations.media.Schema
 import java.math.BigDecimal
@@ -116,3 +117,39 @@ data class AdminVisionRegistrationResponse(
 	@field:Schema(description = "사진을 볼 수 있는 URL") val photoUrl: String,
 	@field:Schema(description = "요청 시각") val createAt: LocalDateTime?
 )
+
+@Schema(description = "분석이 부른 LLM 호출 한 건의 요청과 응답")
+data class AdminVisionLlmCallItem(
+	@field:Schema(description = "단계(PHOTO_GATE: 사진 판정, LABEL_READING: 라벨 판독, CANDIDATE_PICK: 후보 고르기)") val stage: String,
+	@field:Schema(description = "응답한 모델. 공급자가 응답하지 않았으면 null", nullable = true) val model: String?,
+	@field:Schema(description = "지시문(과 출력 스키마)의 SHA-256 앞 16자리", nullable = true) val promptVersion: String?,
+	@field:Schema(description = "보낸 지시문", nullable = true) val instructions: String?,
+	@field:Schema(description = "선택지 키와 설명. 선택지 질문이 아니면 null", nullable = true) val options: Map<String, String>?,
+	@field:Schema(description = "고른 선택지 키", nullable = true) val choice: String?,
+	@field:Schema(description = "선택지별 확률", nullable = true) val probabilities: Map<String, Double>?,
+	@field:Schema(description = "공급자가 준 신뢰도", nullable = true) val confidence: Double?,
+	@field:Schema(description = "구조화 출력 원문(JSON 문자열). 라벨 판독에만 있다", nullable = true) val output: String?,
+	@field:Schema(description = "실패 유형과 설명. 성공했으면 null", nullable = true) val failure: String?,
+	@field:Schema(description = "입력 토큰") val inputTokens: Long,
+	@field:Schema(description = "출력 토큰") val outputTokens: Long,
+	@field:Schema(description = "소요 시간(ms)", nullable = true) val elapsedMs: Long?
+) {
+	companion object {
+		@JvmStatic
+		fun from(call: LlmCall) = AdminVisionLlmCallItem(
+			call.stage(),
+			call.model(),
+			call.promptVersion(),
+			call.instructions(),
+			call.options(),
+			call.choice(),
+			call.probabilities(),
+			call.confidence(),
+			call.output(),
+			call.failure(),
+			call.inputTokens(),
+			call.outputTokens(),
+			call.elapsedMs()
+		)
+	}
+}

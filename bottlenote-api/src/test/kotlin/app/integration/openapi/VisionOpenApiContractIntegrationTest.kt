@@ -11,7 +11,7 @@ import org.springframework.core.io.ClassPathResource
 class VisionOpenApiContractIntegrationTest : OpenApiSpecTestSupport() {
 
 	@Test
-	@DisplayName("분석 엔드포인트 7개가 라벨 사진 분석 태그와 토큰 요구를 함께 문서에 싣는다")
+	@DisplayName("분석 엔드포인트 8개가 라벨 사진 분석 태그와 토큰 요구를 함께 문서에 싣는다")
 	fun documentsEveryEndpointWithTagAndBearer() {
 		val operations = operationsOf(fetchSpec()).filter { it.path.startsWith("/v1/vision/") }
 
@@ -19,6 +19,7 @@ class VisionOpenApiContractIntegrationTest : OpenApiSpecTestSupport() {
 			"POST /v1/vision/analyses",
 			"GET /v1/vision/analyses",
 			"GET /v1/vision/analyses/{analysisId}",
+			"GET /v1/vision/analyses/{analysisId}/llm-calls",
 			"DELETE /v1/vision/analyses/{analysisId}",
 			"POST /v1/vision/registration-requests",
 			"GET /v1/vision/registration-requests",
@@ -43,6 +44,7 @@ class VisionOpenApiContractIntegrationTest : OpenApiSpecTestSupport() {
 		assertThat(newPaths).containsExactlyInAnyOrder(
 			"/v1/vision/analyses",
 			"/v1/vision/analyses/{analysisId}",
+			"/v1/vision/analyses/{analysisId}/llm-calls",
 			"/v1/vision/registration-requests",
 			"/v1/vision/registration-requests/{registrationId}"
 		)
@@ -54,7 +56,8 @@ class VisionOpenApiContractIntegrationTest : OpenApiSpecTestSupport() {
 			"AdminVisionLabelItem",
 			"AdminVisionRegistrationCreateRequest",
 			"AdminVisionRegistrationResponse",
-			"AdminVisionStageItem"
+			"AdminVisionStageItem",
+			"AdminVisionLlmCallItem"
 		)
 	}
 

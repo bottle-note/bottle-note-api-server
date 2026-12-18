@@ -9,6 +9,7 @@ import app.bottlenote.vision.dto.response.AdminVisionAlcoholItem;
 import app.bottlenote.vision.dto.response.AdminVisionAnalysisDetailResponse;
 import app.bottlenote.vision.dto.response.AdminVisionAnalysisListItem;
 import app.bottlenote.vision.dto.response.AdminVisionLabelItem;
+import app.bottlenote.vision.dto.response.AdminVisionLlmCallItem;
 import app.bottlenote.vision.dto.response.AdminVisionRegistrationResponse;
 import app.bottlenote.vision.dto.response.AdminVisionStageItem;
 import app.bottlenote.vision.dto.response.VisionAnalysisDetailItem;
@@ -90,6 +91,13 @@ public class AdminVisionQueryService {
         detail.outputTokens(),
         detail.elapsedMs(),
         detail.createAt());
+  }
+
+  @Transactional(readOnly = true)
+  public List<AdminVisionLlmCallItem> getLlmCalls(Long analysisId) {
+    return visionAnalysisQueryService.getLlmCalls(analysisId).stream()
+        .map(AdminVisionLlmCallItem::from)
+        .toList();
   }
 
   @Transactional(readOnly = true)
