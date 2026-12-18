@@ -5,6 +5,8 @@ import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.AnalysisReport;
 import app.bottlenote.vision.domain.CandidatePick;
 import app.bottlenote.vision.domain.LabelReading;
+import app.bottlenote.vision.domain.LlmCall;
+import app.bottlenote.vision.domain.LlmExchange;
 import app.bottlenote.vision.domain.ModelUsage;
 import app.bottlenote.vision.domain.PhotoGateVerdict;
 import app.bottlenote.vision.domain.StageRecord;
@@ -18,6 +20,7 @@ import java.util.function.Supplier;
 final class AnalysisTrace {
   private final long startedAt = System.nanoTime();
   private final List<StageRecord> stages = new ArrayList<>();
+  private final List<PendingCall> llmCalls = new ArrayList<>();
   private String photoFingerprint;
   private PhotoGateVerdict gate;
   private boolean labelCacheHit;
@@ -43,6 +46,14 @@ final class AnalysisTrace {
 
   void candidatePick(CandidatePick pick) {
     this.usage = usage.plus(pick.usage());
+    llm(VisionStage.CANDIDATE_PICK, pick.exchange(), pick.usage());
+  }
+
+  /** 호출한 LLM의 요청과 응답을 남긴다. 테스트 대역처럼 주고받은 내용이 없으면 남기지 않는다. */
+  void llm(VisionStage stage, LlmExchange exchange, ModelUsage callUsage) {
+    if (exchange != null) {
+      llmCalls.add(new PendingCall(stage, exchange, callUsage));
+    }
   }
 
   void gate(PhotoGateVerdict verdict) {
@@ -67,9 +78,44 @@ final class AnalysisTrace {
   }
 
   AnalysisReport report() {
+    List<LlmCall> calls = llmCalls.stream().map(this::toCall).toList();
     return new AnalysisReport(
-        null, photoFingerprint, gate, labelCacheHit, model, usage, stages, elapsedSince(startedAt));
+        null,
+        photoFingerprint,
+        gate,
+        labelCacheHit,
+        model,
+        usage,
+        stages,
+        calls,
+        elapsedSince(startedAt));
   }
+
+  private LlmCall toCall(PendingCall call) {
+    LlmExchange exchange = call.exchange();
+    Long elapsed =
+        stages.stream()
+            .filter(record -> record.stage() == call.stage())
+            .map(StageRecord::elapsedMs)
+            .findFirst()
+            .orElse(null);
+    return new LlmCall(
+        call.stage().name(),
+        exchange.model(),
+        exchange.promptVersion(),
+        exchange.instructions(),
+        exchange.options(),
+        exchange.choice(),
+        exchange.probabilities(),
+        exchange.confidence(),
+        exchange.output(),
+        exchange.failure(),
+        call.usage().inputTokens(),
+        call.usage().outputTokens(),
+        elapsed);
+  }
+
+  private record PendingCall(VisionStage stage, LlmExchange exchange, ModelUsage usage) {}
 
   private static long elapsedSince(long started) {
     return TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started);

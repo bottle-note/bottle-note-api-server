@@ -4,6 +4,7 @@ import app.bottlenote.global.dto.response.AdminResultResponse
 import app.bottlenote.vision.dto.response.AdminVisionAnalysisDetailResponse
 import app.bottlenote.vision.dto.response.AdminVisionAnalysisListItem
 import app.bottlenote.vision.dto.response.AdminVisionAnalysisResponse
+import app.bottlenote.vision.dto.response.AdminVisionLlmCallItem
 import app.bottlenote.vision.dto.response.AdminVisionRegistrationResponse
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.media.ArraySchema
@@ -131,6 +132,26 @@ object AdminVisionApiDocs {
 		]
 	)
 	annotation class GetAnalysis
+
+	@Target(AnnotationTarget.FUNCTION)
+	@Retention(AnnotationRetention.RUNTIME)
+	@Operation(
+		summary = "분석이 부른 LLM의 요청과 응답을 조회한다",
+		description = "사진 판정, 라벨 판독, 후보 고르기에서 LLM에 보낸 지시문과 선택지, 받은 선택·확률·출력 원문을 호출 순서대로 조회합니다. 판독 캐시를 쓴 분석은 라벨 판독 호출이 없고, 이 기능 이전의 기록은 빈 배열입니다.",
+		responses = [
+			ApiResponse(
+				responseCode = "200",
+				description = "LLM 호출 목록",
+				content = [Content(array = ArraySchema(schema = Schema(implementation = AdminVisionLlmCallItem::class)))]
+			),
+			ApiResponse(
+				responseCode = "404",
+				description = "분석 기록이 없습니다(ANALYSIS_NOT_FOUND).",
+				content = [Content(schema = Schema(ref = "#/components/schemas/ErrorResponse"))]
+			)
+		]
+	)
+	annotation class GetLlmCalls
 
 	@Target(AnnotationTarget.FUNCTION)
 	@Retention(AnnotationRetention.RUNTIME)

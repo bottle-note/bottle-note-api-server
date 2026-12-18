@@ -601,6 +601,39 @@ class AdminVisionIntegrationTest : IntegrationTestSupport() {
 		}
 
 		@Test
+		@DisplayName("LLM 호출 기록은 판정과 판독의 지시문·응답을 순서대로 담고 판독 캐시를 쓴 분석에는 판독 호출이 없다")
+		fun llmCalls() {
+			imageReadingClient.willSucceed(UNKNOWN_LABEL)
+			val first = analysisId(analyze())
+			val cached = analysisId(analyze())
+
+			val result = mockMvcTester.get().uri("/v1/vision/analyses/$first/llm-calls")
+				.header("Authorization", "Bearer $accessToken").exchange()
+			val cachedResult = mockMvcTester.get().uri("/v1/vision/analyses/$cached/llm-calls")
+				.header("Authorization", "Bearer $accessToken").exchange()
+
+			assertThat(result).hasStatusOk()
+			val calls = json(result).path("data")
+			assertThat(calls.map { it.path("stage").asText() }).containsExactly("PHOTO_GATE", "LABEL_READING")
+			val gate = calls.path(0)
+			assertThat(gate.path("instructions").asText()).startsWith("사진 속 주류 병에서 제품 검색에 사용할 라벨 단서를")
+			assertThat(gate.path("options").has("NO_BOTTLE")).isTrue()
+			// 테스트의 결정 모델은 결과를 정하지 않아 미설정 실패를 돌려준다
+			assertThat(gate.path("failure").asText()).startsWith("NOT_CONFIGURED")
+			val reading = calls.path(1)
+			assertThat(reading.path("model").asText()).isEqualTo(FakeImageReadingClient.DEFAULT_MODEL)
+			assertThat(reading.path("instructions").asText()).startsWith("사진 속 주류 병의 라벨을 판독합니다.")
+			assertThat(reading.path("output").asText()).contains("Unknown Malt")
+			assertThat(reading.path("promptVersion").asText()).hasSize(16)
+			assertThat(reading.path("elapsedMs").isNumber).isTrue()
+			assertThat(json(cachedResult).path("data").map { it.path("stage").asText() }).doesNotContain("LABEL_READING")
+
+			val missing = mockMvcTester.get().uri("/v1/vision/analyses/999999/llm-calls")
+				.header("Authorization", "Bearer $accessToken").exchange()
+			assertError(missing, 404, "ANALYSIS_NOT_FOUND")
+		}
+
+		@Test
 		@DisplayName("없는 분석 기록의 상세를 조회하면 404 ANALYSIS_NOT_FOUND로 응답한다")
 		fun detailNotFound() {
 			val result = mockMvcTester.get().uri("/v1/vision/analyses/404404")

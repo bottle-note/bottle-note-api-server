@@ -78,6 +78,8 @@ class DecisionCandidatePickerTest {
     CandidatePick pick = picker.pick(PHOTO, List.of(SKYE, TEN));
 
     assertThat(pick)
+        .usingRecursiveComparison()
+        .ignoringFields("exchange")
         .isEqualTo(
             new CandidatePick.Picked(
                 6273L, 0.1, 0.05, Map.of(6273L, 0.8, 371L, 0.05), new ModelUsage(40, 2)));
@@ -100,10 +102,15 @@ class DecisionCandidatePickerTest {
   void 실패와_알_수_없는_선택은_판정_불가다() {
     client.willReturn(DecisionResult.Failure.of(DecisionFailureType.TIMEOUT, "timeout"));
     assertThat(picker.pick(PHOTO, List.of(SKYE, TEN)))
+        .usingRecursiveComparison()
+        .ignoringFields("exchange")
         .isEqualTo(new CandidatePick.Unavailable("TIMEOUT", ModelUsage.none()));
+    assertThat(picker.pick(PHOTO, List.of(SKYE, TEN)).exchange().failure()).startsWith("TIMEOUT");
 
     client.willReturn(success("Z", Map.of("Z", 1.0)));
     assertThat(picker.pick(PHOTO, List.of(SKYE, TEN)))
+        .usingRecursiveComparison()
+        .ignoringFields("exchange")
         .isEqualTo(new CandidatePick.Unavailable("INVALID_ANSWER", new ModelUsage(40, 2)));
   }
 

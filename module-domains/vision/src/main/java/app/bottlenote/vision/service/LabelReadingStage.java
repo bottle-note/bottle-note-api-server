@@ -8,6 +8,8 @@ import app.bottlenote.vision.domain.LabelCacheKey;
 import app.bottlenote.vision.domain.LabelReader;
 import app.bottlenote.vision.domain.LabelReading;
 import app.bottlenote.vision.domain.LabelReadingCache;
+import app.bottlenote.vision.domain.LlmExchange;
+import app.bottlenote.vision.domain.ModelUsage;
 import app.bottlenote.vision.domain.NormalizedPhoto;
 import app.bottlenote.vision.domain.PhotoGate;
 import app.bottlenote.vision.domain.PhotoGateVerdict;
@@ -100,6 +102,7 @@ class LabelReadingStage {
         trace.run(
             VisionStage.PHOTO_GATE, () -> photoGate.judge(photo.toInputImage()), this::gateOutcome);
     trace.gate(verdict);
+    trace.llm(VisionStage.PHOTO_GATE, verdict.exchange(), verdict.usage());
     return stopOutcome(verdict);
   }
 
@@ -124,6 +127,7 @@ class LabelReadingStage {
     // 화면과 기록이 같은 순서로 보이도록 판정을 먼저 기록한다
     trace.record(VisionStage.PHOTO_GATE, gateOutcome(verdict.value()), verdict.elapsedMs());
     trace.gate(verdict.value());
+    trace.llm(VisionStage.PHOTO_GATE, verdict.value().exchange(), verdict.value().usage());
     trace.record(VisionStage.LABEL_READING, readingOutcome(reading.value()), reading.elapsedMs());
     return toResult(reading.value(), key, trace);
   }
@@ -165,6 +169,20 @@ class LabelReadingStage {
     };
   }
 
+  private static ModelUsage usageOf(LabelReading reading) {
+    return switch (reading) {
+      case LabelReading.Read read -> read.usage();
+      case LabelReading.Failed failed -> failed.usage();
+    };
+  }
+
+  private static LlmExchange exchangeOf(LabelReading reading) {
+    return switch (reading) {
+      case LabelReading.Read read -> read.exchange();
+      case LabelReading.Failed failed -> failed.exchange();
+    };
+  }
+
   private static StageOutcome readingOutcome(LabelReading reading) {
     return reading instanceof LabelReading.Read ? StageOutcome.COMPLETED : StageOutcome.FAILED;
   }
@@ -199,6 +217,7 @@ class LabelReadingStage {
   }
 
   private Result toResult(LabelReading reading, LabelCacheKey key, AnalysisTrace trace) {
+    trace.llm(VisionStage.LABEL_READING, exchangeOf(reading), usageOf(reading));
     return switch (reading) {
       case LabelReading.Failed failed -> {
         trace.labelReadFailed(failed);

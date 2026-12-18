@@ -77,6 +77,12 @@ class AdminVisionController(
 		@PathVariable analysisId: Long
 	): ResponseEntity<GlobalResponse> = GlobalResponse.ok(queryService.getAnalysis(analysisId))
 
+	@AdminVisionApiDocs.GetLlmCalls
+	@GetMapping("/analyses/{analysisId}/llm-calls")
+	fun getLlmCalls(
+		@PathVariable analysisId: Long
+	): ResponseEntity<GlobalResponse> = GlobalResponse.ok(queryService.getLlmCalls(analysisId))
+
 	@AdminVisionApiDocs.DeleteAnalysis
 	@DeleteMapping("/analyses/{analysisId}")
 	fun deleteAnalysis(

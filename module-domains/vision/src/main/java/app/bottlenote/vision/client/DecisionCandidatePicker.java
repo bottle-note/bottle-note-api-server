@@ -49,28 +49,33 @@ public class DecisionCandidatePicker implements CandidatePicker {
     keyed.forEach((key, candidate) -> options.put(key, describe(candidate)));
     options.put(NONE, "사진의 제품이 위 후보 중에 없습니다");
     options.put(AMBIGUOUS, "사진만으로는 둘 이상의 후보를 구분할 수 없습니다");
+    DecisionQuestion.Choice question = new DecisionQuestion.Choice(instructions, options);
     DecisionResult result =
-        decisionClient.evaluate(
-            DecisionRequest.of(
-                photo.toInputImage(),
-                QUESTION_KEY,
-                new DecisionQuestion.Choice(instructions, options)));
+        decisionClient.evaluate(DecisionRequest.of(photo.toInputImage(), QUESTION_KEY, question));
     return switch (result) {
       case DecisionResult.Failure failure ->
-          new CandidatePick.Unavailable(failure.type().name(), ModelUsage.none());
-      case DecisionResult.Success success -> toPick(success, keyed);
+          new CandidatePick.Unavailable(
+              failure.type().name(),
+              ModelUsage.none(),
+              Exchanges.decisionFailure(question, failure));
+      case DecisionResult.Success success -> toPick(question, success, keyed);
     };
   }
 
   private static CandidatePick toPick(
-      DecisionResult.Success success, Map<String, CandidateAlcohol> keyed) {
+      DecisionQuestion.Choice question,
+      DecisionResult.Success success,
+      Map<String, CandidateAlcohol> keyed) {
     ModelUsage usage =
         new ModelUsage(success.usage().inputTokens(), success.usage().outputTokens());
     if (!(success.answers().get(QUESTION_KEY) instanceof DecisionAnswer.Choice answer)
         || !(keyed.containsKey(answer.choice())
             || NONE.equals(answer.choice())
             || AMBIGUOUS.equals(answer.choice()))) {
-      return new CandidatePick.Unavailable("INVALID_ANSWER", usage);
+      return new CandidatePick.Unavailable(
+          "INVALID_ANSWER",
+          usage,
+          Exchanges.decision(question, QUESTION_KEY, success, "INVALID_ANSWER"));
     }
     Map<Long, Double> probabilities = new HashMap<>();
     keyed.forEach(
@@ -84,7 +89,8 @@ public class DecisionCandidatePicker implements CandidatePicker {
         answer.probabilities().getOrDefault(NONE, 0.0),
         answer.probabilities().getOrDefault(AMBIGUOUS, 0.0),
         probabilities,
-        usage);
+        usage,
+        Exchanges.decision(question, QUESTION_KEY, success, null));
   }
 
   private static Map<String, CandidateAlcohol> keyed(

@@ -4,6 +4,7 @@ import app.bottlenote.vision.constant.VisionFailureReason;
 import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.LabelReader;
 import app.bottlenote.vision.domain.LabelReading;
+import app.bottlenote.vision.domain.LlmExchange;
 import app.bottlenote.vision.domain.ModelUsage;
 import app.bottlenote.vision.service.Sha256;
 import app.external.imagereading.ImageReadingClient;
@@ -49,8 +50,16 @@ public class ImageReadingLabelReader implements LabelReader {
         imageReadingClient.read(new ImageReadingRequest(instructions, photo, SCHEMA_NAME, SCHEMA));
     return switch (result) {
       case ImageReadingResult.Failure failure ->
-          LabelReading.Failed.withoutResponse(
-              VisionFailureReason.from(failure.type()), failure.message());
+          new LabelReading.Failed(
+              VisionFailureReason.from(failure.type()),
+              failure.message(),
+              null,
+              ModelUsage.none(),
+              exchange(
+                  null,
+                  null,
+                  failure.type().name()
+                      + (failure.message() == null ? "" : ": " + failure.message())));
       case ImageReadingResult.Success success -> parse(success);
     };
   }
@@ -74,16 +83,28 @@ public class ImageReadingLabelReader implements LabelReader {
         return invalidOutput(success, usage);
       }
       return new LabelReading.Read(
-          objectMapper.treeToValue(output, BottleLabel.class), success.model(), usage);
+          objectMapper.treeToValue(output, BottleLabel.class),
+          success.model(),
+          usage,
+          exchange(success.model(), success.outputJson(), null));
     } catch (JsonProcessingException e) {
       return invalidOutput(success, usage);
     }
   }
 
   // 출력이 라벨 형식이 아니어도 공급자는 응답했으므로 응답 모델과 사용량은 실패 값에 담는다
-  private static LabelReading invalidOutput(ImageReadingResult.Success success, ModelUsage usage) {
+  private LabelReading invalidOutput(ImageReadingResult.Success success, ModelUsage usage) {
     return new LabelReading.Failed(
-        VisionFailureReason.INVALID_LABEL_OUTPUT, "판독 결과가 라벨 형식이 아닙니다", success.model(), usage);
+        VisionFailureReason.INVALID_LABEL_OUTPUT,
+        "판독 결과가 라벨 형식이 아닙니다",
+        success.model(),
+        usage,
+        exchange(success.model(), success.outputJson(), "INVALID_LABEL_OUTPUT"));
+  }
+
+  private LlmExchange exchange(String model, String output, String failure) {
+    return new LlmExchange(
+        model, promptVersion, instructions, null, null, null, null, output, failure);
   }
 
   private static String promptVersion(String instructions, ObjectMapper objectMapper) {

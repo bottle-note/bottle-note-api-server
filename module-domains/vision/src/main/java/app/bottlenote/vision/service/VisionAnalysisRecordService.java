@@ -146,6 +146,7 @@ public class VisionAnalysisRecordService {
         VisionAnalysis.builder()
             .labelCacheHit(report.labelCacheHit())
             .stages(report.stages())
+            .llmCalls(report.llmCalls())
             .model(report.model())
             .inputTokens(Math.toIntExact(report.usage().inputTokens()))
             .outputTokens(Math.toIntExact(report.usage().outputTokens()))

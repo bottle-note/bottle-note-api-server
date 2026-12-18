@@ -9,6 +9,7 @@ import app.bottlenote.vision.constant.VisionFailureReason;
 import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.BottleLabel;
+import app.bottlenote.vision.domain.LlmCall;
 import app.bottlenote.vision.domain.StageRecord;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
@@ -19,6 +20,7 @@ import app.bottlenote.vision.support.VisionDatabaseTestSupport;
 import jakarta.persistence.EntityManager;
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -91,6 +93,41 @@ class VisionJpaRepositoryIntegrationTest extends VisionDatabaseTestSupport {
         .containsExactly(
             new StageRecord(VisionStage.LABEL_READING, StageOutcome.COMPLETED, 1200),
             new StageRecord(null, null, 30));
+  }
+
+  @Test
+  @DisplayName("LLM 호출 기록을 저장하고 같은 값으로 읽으며 이후 버전이 더한 속성은 건너뛴다")
+  void LLM_호출_기록을_저장하고_읽는다() {
+    LlmCall gate =
+        new LlmCall(
+            "PHOTO_GATE",
+            "gpt-6-luna",
+            "abcd1234abcd1234",
+            "지시문",
+            Map.of("READY", "준비됨"),
+            "READY",
+            Map.of("READY", 0.98),
+            0.9,
+            null,
+            null,
+            30,
+            2,
+            410L);
+    Long id =
+        analyses.save(analysis(VisionOutcome.NO_MATCH).llmCalls(List.of(gate)).build()).getId();
+    entityManager.flush();
+    entityManager
+        .createNativeQuery(
+            "UPDATE vision_analyses SET llm_calls = JSON_ARRAY_APPEND(llm_calls, '$', CAST('{\"stage\":\"FUTURE\",\"newField\":1,\"inputTokens\":1,\"outputTokens\":0}' AS JSON)) WHERE id = :id")
+        .setParameter("id", id)
+        .executeUpdate();
+    entityManager.clear();
+
+    VisionAnalysis found = analyses.findById(id).orElseThrow();
+
+    assertThat(found.getLlmCalls()).hasSize(2);
+    assertThat(found.getLlmCalls().getFirst()).isEqualTo(gate);
+    assertThat(found.getLlmCalls().get(1).stage()).isEqualTo("FUTURE");
   }
 
   @Test
