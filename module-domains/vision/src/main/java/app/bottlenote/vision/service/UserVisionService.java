@@ -22,6 +22,7 @@ public class UserVisionService {
 
   public record Analysis(VisionAnalysisResult result, boolean charged) {}
 
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public Quota quota(long userId) {
     try {
       return admission.quota(userId);
