@@ -1,9 +1,11 @@
 package app.bottlenote.vision.product.dto.response;
 
+import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.CandidateAlcohol;
 import app.bottlenote.vision.domain.UserAnalysisAdmission.Quota;
 import app.bottlenote.vision.domain.VisionAnalysisResult;
+import app.bottlenote.vision.dto.response.UserVisionDetailItem;
 import app.bottlenote.vision.service.LabelEvidence;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
@@ -28,27 +30,55 @@ public record UserVisionAnalysisResponse(
         String photoUrl) {
 
   public static UserVisionAnalysisResponse from(VisionAnalysisResult result, Quota quota) {
-    VisionLabel label =
+    BottleLabel label =
         switch (result) {
-          case VisionAnalysisResult.Matched matched -> VisionLabel.from(matched.label());
-          case VisionAnalysisResult.Candidates found -> VisionLabel.from(found.label());
-          case VisionAnalysisResult.NoMatch missing -> VisionLabel.from(missing.label());
+          case VisionAnalysisResult.Matched matched -> matched.label();
+          case VisionAnalysisResult.Candidates found -> found.label();
+          case VisionAnalysisResult.NoMatch missing -> missing.label();
           default -> null;
         };
+    List<VisionAlcohol> alcohols =
+        switch (result) {
+          case VisionAnalysisResult.Matched matched ->
+              List.of(VisionAlcohol.from(matched.alcohol()));
+          case VisionAnalysisResult.Candidates found ->
+              found.candidates().stream().map(VisionAlcohol::from).toList();
+          default -> List.of();
+        };
+    return assemble(
+        result.report().analysisId(), result.outcome(), label, alcohols, false, quota, null);
+  }
+
+  public static UserVisionAnalysisResponse fromDetail(
+      UserVisionDetailItem detail, List<VisionAlcohol> alcohols, String photoUrl) {
+    return assemble(
+        detail.analysisId(),
+        detail.outcome(),
+        detail.label(),
+        alcohols,
+        detail.requested(),
+        null,
+        photoUrl);
+  }
+
+  private static UserVisionAnalysisResponse assemble(
+      Long analysisId,
+      VisionOutcome outcome,
+      BottleLabel label,
+      List<VisionAlcohol> alcohols,
+      boolean requested,
+      Quota quota,
+      String photoUrl) {
     return new UserVisionAnalysisResponse(
-        result.report().analysisId(),
-        result.outcome().name(),
-        result instanceof VisionAnalysisResult.Matched matched
-            ? VisionAlcohol.from(matched.alcohol())
-            : null,
-        result instanceof VisionAnalysisResult.Candidates found
-            ? found.candidates().stream().map(VisionAlcohol::from).toList()
-            : List.of(),
-        label,
-        result.outcome().allowsRegistrationRequest(),
-        false,
+        analysisId,
+        outcome.name(),
+        outcome == VisionOutcome.MATCHED && !alcohols.isEmpty() ? alcohols.getFirst() : null,
+        outcome == VisionOutcome.CANDIDATES ? alcohols : List.of(),
+        VisionLabel.from(label),
+        outcome.allowsRegistrationRequest() && !requested,
+        requested,
         quota == null ? null : VisionQuotaResponse.from(quota),
-        null);
+        photoUrl);
   }
 
   public record VisionAlcohol(
