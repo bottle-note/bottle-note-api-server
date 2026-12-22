@@ -72,6 +72,18 @@ class VisionAnalysisServiceTest {
     private final byte[] photo = jpeg(400, 200);
 
     @Test
+    @DisplayName("완료 직후 잔여량만 조회하지 못해도 분석 ID와 차감 결과를 돌려준다")
+    void 잔여량_장애에서_분석을_보존한다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      admission.failQuota();
+      var result = userService.analyze(1, photo);
+      assertThat(result.charged()).isTrue();
+      assertThat(result.result()).isNotInstanceOf(VisionAnalysisResult.Failed.class);
+      assertThat(result.result().report().analysisId()).isNotNull();
+      assertThat(result.quota()).isNull();
+    }
+
+    @Test
     @DisplayName("기록 저장 실패 시 모델을 호출한 첫 요청만 차감하고 캐시 요청은 복구한다")
     void 기록_실패_시_전송_여부를_확인한다() {
       pipeline.reader.reads(GLENALLACHIE);

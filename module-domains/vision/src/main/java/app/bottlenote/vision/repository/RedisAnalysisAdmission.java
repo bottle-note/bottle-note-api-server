@@ -162,7 +162,12 @@ public class RedisAnalysisAdmission
 
   @Override
   public Quota quota(long userId) {
-    List<?> result = Objects.requireNonNull(redisTemplate.execute(QUOTA, userKeys(userId)));
+    List<?> result = redisTemplate.execute(QUOTA, userKeys(userId));
+    if (result == null
+        || result.size() != 3
+        || result.stream().anyMatch(value -> !(value instanceof Number))) {
+      throw new org.springframework.dao.DataRetrievalFailureException("분석 한도 응답 형식 오류");
+    }
     int used = ((Number) result.get(0)).intValue();
     int pending = ((Number) result.get(1)).intValue();
     return new Quota(
@@ -170,7 +175,7 @@ public class RedisAnalysisAdmission
         used,
         pending,
         DAILY_LIMIT - used - pending,
-        Instant.ofEpochMilli((Long) result.get(2)).atZone(KST).toOffsetDateTime());
+        Instant.ofEpochMilli(((Number) result.get(2)).longValue()).atZone(KST).toOffsetDateTime());
   }
 
   private static final DefaultRedisScript<Long> RENEW =

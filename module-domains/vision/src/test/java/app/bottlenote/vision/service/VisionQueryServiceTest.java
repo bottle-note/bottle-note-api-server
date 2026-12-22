@@ -31,7 +31,8 @@ class VisionQueryServiceTest {
   private final InMemoryVisionAnalysisRepository analyses = new InMemoryVisionAnalysisRepository();
   private final InMemoryVisionRegistrationRepository requests =
       new InMemoryVisionRegistrationRepository();
-  private final VisionAnalysisQueryService analysisQuery = new VisionAnalysisQueryService(analyses);
+  private final VisionAnalysisQueryService analysisQuery =
+      new VisionAnalysisQueryService(analyses, requests);
   private final VisionRegistrationQueryService registrationQuery =
       new VisionRegistrationQueryService(requests);
 

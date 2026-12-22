@@ -5,6 +5,7 @@ import app.bottlenote.vision.constant.VisionFailureReason;
 import org.springframework.http.HttpStatus;
 
 public enum VisionExceptionCode implements ExceptionCode {
+  ANALYSIS_ID_INVALID(HttpStatus.BAD_REQUEST, "분석 기록 번호를 확인해 주세요."),
   ANALYSIS_NOT_FOUND(HttpStatus.NOT_FOUND, "분석 기록을 찾을 수 없습니다."),
   REGISTRATION_NOT_FOUND(HttpStatus.NOT_FOUND, "등록 요청을 찾을 수 없습니다."),
   REGISTRATION_NOT_ALLOWED(HttpStatus.BAD_REQUEST, "주류를 찾지 못한 분석에만 등록을 요청할 수 있습니다."),

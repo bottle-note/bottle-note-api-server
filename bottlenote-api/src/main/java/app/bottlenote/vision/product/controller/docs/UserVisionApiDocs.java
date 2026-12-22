@@ -1,6 +1,7 @@
 package app.bottlenote.vision.product.controller.docs;
 
 import app.bottlenote.vision.product.dto.response.UserVisionAnalysisResponse;
+import app.bottlenote.vision.product.dto.response.UserVisionRegistrationResponse;
 import app.bottlenote.vision.product.dto.response.VisionQuotaResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -20,6 +21,48 @@ public final class UserVisionApiDocs {
   @Retention(RetentionPolicy.RUNTIME)
   @Tag(name = "위스키")
   public @interface ApiTag {}
+
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.RUNTIME)
+  @Operation(
+      summary = "내 라벨 분석 결과를 다시 조회한다",
+      description =
+          """
+      로그인한 본인의 완료된 분석만 조회합니다. 실패하거나 삭제된 기록은 조회할 수 없습니다. 모델 호출과 횟수 차감은 없습니다.
+      분석 응답의 analysisId로 화면을 복원하세요. photoUrl은 5분간 유효하며 공유하거나 영구 저장하지 마세요.
+      만료되면 이 API로 새 URL을 받으세요. 잔여량은 GET /api/v1/vision/quota에서 조회하세요.
+      제품 정보는 현재 카탈로그 기준입니다. 삭제된 제품은 후보에서 빠지고 확정 제품은 null이 됩니다. 이때 상세 이동을 숨기고 직접 검색을 안내하세요.
+      registrationRequested가 true이면 ‘추가 요청 완료’로 표시하고 요청 버튼을 숨기세요.
+      404이면 결과를 닫고 촬영 화면으로 돌아가세요. 사진은 자동으로 다시 전송하지 마세요.
+      """,
+      responses =
+          @ApiResponse(
+              responseCode = "200",
+              description = "본인 분석 결과와 임시 사진 URL",
+              content =
+                  @Content(schema = @Schema(implementation = UserVisionAnalysisResponse.class))))
+  public @interface Detail {}
+
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.RUNTIME)
+  @Operation(
+      summary = "라벨 분석으로 위스키 추가를 요청한다",
+      description =
+          """
+      로그인한 본인의 CANDIDATES 또는 NO_MATCH 결과에서만 요청할 수 있습니다.
+      사용자가 확인하면 JSON으로 analysisId만 보내세요. 저장된 사진과 판독 정보를 사용합니다.
+      모델 호출과 횟수 차감은 없습니다. 같은 분석에 동시에 요청해도 같은 registrationId를 반환합니다.
+      응답이 끊기면 같은 ID로 접수를 재시도하세요. 삭제된 분석이면 404를 반환합니다. 분석을 다시 요청하지 마세요.
+      HTTP 200은 접수 완료입니다. 카탈로그에 위스키가 등록됐다는 의미는 아닙니다.
+      """,
+      responses =
+          @ApiResponse(
+              responseCode = "200",
+              description = "신규 또는 기존 접수 번호",
+              content =
+                  @Content(
+                      schema = @Schema(implementation = UserVisionRegistrationResponse.class))))
+  public @interface Register {}
 
   @Target(ElementType.METHOD)
   @Retention(RetentionPolicy.RUNTIME)
@@ -71,11 +114,16 @@ public final class UserVisionApiDocs {
 
       | outcome | 화면에 표시할 내용 |
       | --- | --- |
-      | MATCHED | alcohol.alcoholId로 주류 상세를 엽니다. |
+      | MATCHED | alcohol.imageUrl과 제품명을 보여주고 선택하면 alcohol.alcoholId로 상세를 엽니다. |
       | CANDIDATES | candidates 순서를 유지하고 사용자가 선택하게 합니다. 첫 후보를 자동 확정하지 마세요. |
-      | NO_MATCH | 일치하는 주류를 찾지 못했어요. 이름으로 검색해 보세요. |
+      | NO_MATCH | 라벨과 숙성 연수를 보여주고 위스키 추가 요청을 안내하세요. |
       | NOT_BOTTLE | 술병을 찾지 못했어요. 병과 라벨이 보이게 찍어 주세요. |
       | UNREADABLE | 라벨을 읽지 못했어요. 빛 반사를 피하고 글자에 초점을 맞춰 주세요. |
+
+      label.name과 label.visibleText는 읽어낸 이름과 문구입니다. label.age가 null이면 연산을 숨기세요.
+      후보의 imageUrl과 age는 등록된 제품 정보입니다. 사진이 없으면 기본 이미지를 표시하세요.
+      registrationAvailable이 true이면 POST /api/v1/vision/registration-requests로 추가 요청을 보낼 수 있습니다.
+      analysisId는 화면 복원에 사용하세요. quota가 없으면 GET /api/v1/vision/quota로 잔여량만 다시 조회하세요.
 
       ## 오류와 재시도
 

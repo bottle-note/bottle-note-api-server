@@ -11,6 +11,11 @@ public class FakeUserAnalysisAdmission implements UserAnalysisAdmission {
   private final Set<Reservation> pending = new HashSet<>();
   private final Set<Reservation> used = new HashSet<>();
   private boolean failCharge;
+  private boolean failQuota;
+
+  public void failQuota() {
+    failQuota = true;
+  }
 
   @Override
   public Reservation reserve(long userId) {
@@ -33,6 +38,7 @@ public class FakeUserAnalysisAdmission implements UserAnalysisAdmission {
 
   @Override
   public Quota quota(long userId) {
+    if (failQuota) throw new DataAccessResourceFailureException("조회 실패");
     int charged = (int) used.stream().filter(r -> r.userId() == userId).count();
     int waiting = (int) pending.stream().filter(r -> r.userId() == userId).count();
     return new Quota(

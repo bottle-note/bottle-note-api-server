@@ -2,6 +2,7 @@ package app.bottlenote.vision.product.controller.docs;
 
 import static app.bottlenote.global.exception.custom.code.ValidExceptionCode.JWT_TOKEN_EXCEPTION;
 import static app.bottlenote.global.exception.custom.code.ValidExceptionCode.UNKNOWN_ERROR;
+import static app.bottlenote.global.exception.custom.code.ValidExceptionCode.UNSUPPORTED_CONTENT_TYPE;
 import static app.bottlenote.global.security.jwt.JwtExceptionType.*;
 import static app.bottlenote.vision.exception.VisionExceptionCode.*;
 
@@ -39,6 +40,11 @@ public class UserVisionErrorDocs implements OperationCustomizer, OpenApiCustomiz
 
   @Override
   public void customise(OpenAPI openApi) {
+    Schema<?> result = openApi.getComponents().getSchemas().get("UserVisionAnalysisResponse");
+    if (result != null) {
+      nullableReference(result.getProperties().get("label"));
+      nullableReference(result.getProperties().get("alcohol"));
+    }
     openApi
         .getComponents()
         .addSchemas(
@@ -61,9 +67,51 @@ public class UserVisionErrorDocs implements OperationCustomizer, OpenApiCustomiz
                                     "true는 1장 차감, false는 미차감입니다. 차감 여부를 반환하지 못하면 필드를 생략합니다."))));
   }
 
+  // OpenAPI 3.1에서 참조 타입과 null을 함께 허용한다.
+  private static void nullableReference(Schema<?> field) {
+    if (field == null || field.get$ref() == null) return;
+    field.addAnyOfItem(new Schema<>().$ref(field.get$ref()));
+    var empty = new Schema<>();
+    empty.addType("null");
+    field.addAnyOfItem(empty);
+    field.set$ref(null);
+  }
+
   @Override
   public Operation customize(Operation operation, HandlerMethod handler) {
-    if (handler.hasMethodAnnotation(UserVisionApiDocs.Quota.class)) {
+    boolean register = handler.hasMethodAnnotation(UserVisionApiDocs.Register.class);
+    if (register || handler.hasMethodAnnotation(UserVisionApiDocs.Detail.class)) {
+      describeAuthentication(operation);
+      MediaType invalid = json(ERROR_SCHEMA);
+      commonExample(
+          invalid, ANALYSIS_ID_INVALID, UserVisionErrors.message(ANALYSIS_ID_INVALID), "분석 ID 확인");
+      if (register) {
+        MediaType unsupported = json(ERROR_SCHEMA);
+        commonExample(
+            unsupported,
+            UNSUPPORTED_CONTENT_TYPE,
+            UNSUPPORTED_CONTENT_TYPE.getMessage(),
+            "JSON으로 전송");
+        addResponse(operation, 415, "Content-Type을 application/json으로 설정하세요.", unsupported);
+        commonExample(
+            invalid,
+            REGISTRATION_NOT_ALLOWED,
+            UserVisionErrors.message(REGISTRATION_NOT_ALLOWED),
+            "추가 요청 불가");
+      }
+      addResponse(
+          operation,
+          400,
+          register ? "ID를 확인하세요. REGISTRATION_NOT_ALLOWED이면 추가 요청 버튼을 숨기세요." : "분석 ID 형식을 확인하세요.",
+          invalid);
+      MediaType missing = json(ERROR_SCHEMA);
+      commonExample(
+          missing, ANALYSIS_NOT_FOUND, UserVisionErrors.message(ANALYSIS_NOT_FOUND), "결과 닫기");
+      addResponse(operation, 404, "존재하지 않거나 본인이 볼 수 없는 분석입니다. 사진을 자동으로 다시 보내지 마세요.", missing);
+      MediaType serverError = json(ERROR_SCHEMA);
+      commonExample(serverError, UNKNOWN_ERROR, "서버 내부 오류가 발생했습니다.", "같은 ID로 재시도");
+      addResponse(operation, 500, "잠시 뒤 같은 ID로 재시도하세요. 분석 횟수는 차감되지 않습니다.", serverError);
+    } else if (handler.hasMethodAnnotation(UserVisionApiDocs.Quota.class)) {
       describeAuthentication(operation);
       MediaType quotaUnavailable = json(ERROR_SCHEMA);
       example(quotaUnavailable, ANALYSIS_QUOTA_UNAVAILABLE, null);
