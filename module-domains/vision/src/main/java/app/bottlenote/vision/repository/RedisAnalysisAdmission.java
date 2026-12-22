@@ -4,7 +4,12 @@ import app.bottlenote.vision.config.VisionProperties;
 import app.bottlenote.vision.constant.VisionFailureReason;
 import app.bottlenote.vision.domain.Admission;
 import app.bottlenote.vision.domain.AnalysisAdmission;
+import app.bottlenote.vision.domain.UserAnalysisAdmission;
+import app.bottlenote.vision.exception.VisionException;
+import app.bottlenote.vision.exception.VisionExceptionCode;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -31,7 +36,8 @@ import org.springframework.stereotype.Repository;
  */
 @Slf4j
 @Repository
-public class RedisAnalysisAdmission implements AnalysisAdmission, DisposableBean {
+public class RedisAnalysisAdmission
+    implements AnalysisAdmission, UserAnalysisAdmission, DisposableBean {
   // 두 key가 같은 slot에 있어야 Redis Cluster에서도 스크립트 하나로 실행할 수 있다
   private static final String SLOTS_KEY = "bn:vision:{admission}:slots";
   private static final String ADMIN_KEY_PREFIX = "bn:vision:{admission}:admin:";
@@ -57,6 +63,115 @@ public class RedisAnalysisAdmission implements AnalysisAdmission, DisposableBean
               return 0
               """,
           Long.class);
+
+  private static final String USER_KEY_PREFIX = "bn:vision:{admission}:user:";
+  private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+
+  // 사용자별로 최대 10개만 검사한다. 종료되거나 만료된 슬롯의 미확정 예약은 사용량에서 뺀다.
+  private static final String DAILY_USAGE =
+      NOW_MS
+          + """
+      local reset = (math.floor((now + 32400000) / 86400000) + 1) * 86400000 - 32400000
+      redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
+      local used, pending = 0, 0
+      local entries = redis.call('HGETALL', KEYS[2])
+      for i = 1, #entries, 2 do
+        if entries[i+1] == 'used' then
+          used = used + 1
+        elseif redis.call('ZSCORE', KEYS[1], entries[i]) then
+          pending = pending + 1
+        else
+          redis.call('HDEL', KEYS[2], entries[i])
+        end
+      end
+      """;
+
+  private static final DefaultRedisScript<List> QUOTA =
+      new DefaultRedisScript<>(DAILY_USAGE + "return {used, pending, reset}", List.class);
+
+  private static final DefaultRedisScript<Long> RESERVE =
+      new DefaultRedisScript<>(
+          DAILY_USAGE
+              + """
+          if used >= tonumber(ARGV[3]) then return -1 end
+          if used + pending >= tonumber(ARGV[3]) then return -2 end
+          if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[2]) then return -3 end
+          redis.call('HSET', KEYS[2], ARGV[4], 'pending')
+          redis.call('PEXPIREAT', KEYS[2], reset)
+          redis.call('ZADD', KEYS[1], now + tonumber(ARGV[1]), ARGV[4])
+          redis.call('PEXPIREAT', KEYS[1], redis.call('ZRANGE', KEYS[1], -1, -1, 'WITHSCORES')[2])
+          return reset
+          """,
+          Long.class);
+
+  // 자정을 넘긴 요청은 전날의 예약으로 처리한다. 새 날짜의 같은 사용자 한도는 건드리지 않는다.
+  private static final DefaultRedisScript<Long> CHARGE =
+      new DefaultRedisScript<>(
+          NOW_MS
+              + """
+          local expiry = redis.call('ZSCORE', KEYS[1], ARGV[1])
+          if not expiry or tonumber(expiry) <= now then return 0 end
+          if now >= tonumber(ARGV[2]) then return 1 end
+          if redis.call('HEXISTS', KEYS[2], ARGV[1]) == 0 then return 0 end
+          redis.call('HSET', KEYS[2], ARGV[1], 'used')
+          return 1
+          """,
+          Long.class);
+
+  private static List<String> userKeys(long userId) {
+    return List.of(SLOTS_KEY, USER_KEY_PREFIX + userId);
+  }
+
+  @Override
+  public Reservation reserve(long userId) {
+    String token = UUID.randomUUID().toString();
+    Long reset =
+        redisTemplate.execute(
+            RESERVE,
+            userKeys(userId),
+            millis(limits.analysisLease()),
+            String.valueOf(limits.maxConcurrentAnalyses()),
+            String.valueOf(DAILY_LIMIT),
+            token);
+    if (reset == null) throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+    if (reset == -1) throw new VisionException(VisionExceptionCode.DAILY_ANALYSIS_LIMIT_EXCEEDED);
+    if (reset == -2) throw new VisionException(VisionExceptionCode.ANALYSIS_PENDING);
+    if (reset == -3)
+      throw new VisionException(VisionExceptionCode.ANALYSIS_CONCURRENCY_LIMIT_EXCEEDED);
+    scheduleRenewal(token);
+    return new Reservation(userId, token, reset);
+  }
+
+  @Override
+  public void charge(Reservation reservation) {
+    Long result =
+        redisTemplate.execute(
+            CHARGE,
+            userKeys(reservation.userId()),
+            reservation.token(),
+            String.valueOf(reservation.resetAtMillis()));
+    if (!Long.valueOf(1).equals(result)) {
+      throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+    }
+  }
+
+  @Override
+  public void release(Reservation reservation) {
+    release(new Admission.Granted(reservation.token()));
+  }
+
+  @Override
+  public Quota quota(long userId) {
+    List<?> result = Objects.requireNonNull(redisTemplate.execute(QUOTA, userKeys(userId)));
+    int used = ((Number) result.get(0)).intValue();
+    int pending = ((Number) result.get(1)).intValue();
+    return new Quota(
+        DAILY_LIMIT,
+        used,
+        pending,
+        DAILY_LIMIT - used - pending,
+        Instant.ofEpochMilli((Long) result.get(2)).atZone(KST).toOffsetDateTime());
+  }
 
   private static final DefaultRedisScript<Long> RENEW =
       new DefaultRedisScript<>(

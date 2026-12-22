@@ -46,8 +46,14 @@ public class ImageReadingLabelReader implements LabelReader {
 
   @Override
   public LabelReading read(InputImage photo) {
+    return read(photo, () -> {});
+  }
+
+  @Override
+  public LabelReading read(InputImage photo, Runnable beforeSend) {
     ImageReadingResult result =
-        imageReadingClient.read(new ImageReadingRequest(instructions, photo, SCHEMA_NAME, SCHEMA));
+        imageReadingClient.read(
+            new ImageReadingRequest(instructions, photo, SCHEMA_NAME, SCHEMA), beforeSend);
     return switch (result) {
       case ImageReadingResult.Failure failure ->
           new LabelReading.Failed(

@@ -32,6 +32,10 @@ public class InMemoryVisionPhotoStorage implements VisionPhotoStorage {
     return true;
   }
 
+  public void allowStore() {
+    this.failStore = false;
+  }
+
   public void failStore() {
     this.failStore = true;
   }

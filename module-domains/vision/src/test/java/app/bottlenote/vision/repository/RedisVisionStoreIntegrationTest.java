@@ -10,6 +10,9 @@ import app.bottlenote.vision.domain.BottleLabel;
 import app.bottlenote.vision.domain.LabelCacheKey;
 import app.bottlenote.vision.domain.LabelReading;
 import app.bottlenote.vision.domain.ModelUsage;
+import app.bottlenote.vision.domain.UserAnalysisAdmission.Reservation;
+import app.bottlenote.vision.exception.VisionException;
+import app.bottlenote.vision.exception.VisionExceptionCode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.redis.testcontainers.RedisContainer;
 import java.time.Duration;
@@ -18,6 +21,9 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +69,93 @@ class RedisVisionStoreIntegrationTest {
   void tearDown() {
     admissions.forEach(RedisAnalysisAdmission::destroy);
     connectionFactory.destroy();
+  }
+
+  @Test
+  @DisplayName("9장 사용 후 서로 다른 Pod에서 동시에 요청해도 마지막 한 장만 예약한다")
+  void 마지막_한_장만_예약한다() throws Exception {
+    var a = admission(10, Duration.ofMinutes(1), 100);
+    var b = admission(10, Duration.ofMinutes(1), 100);
+    for (int i = 0; i < 9; i++) {
+      Reservation token = a.reserve(1);
+      b.charge(token);
+      a.charge(token);
+      a.release(token);
+    }
+    CyclicBarrier barrier = new CyclicBarrier(6);
+    List<Future<Reservation>> results = new ArrayList<>();
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      for (int i = 0; i < 6; i++) {
+        var pod = i % 2 == 0 ? a : b;
+        results.add(
+            threads.submit(
+                () -> {
+                  barrier.await(5, TimeUnit.SECONDS);
+                  try {
+                    return pod.reserve(1);
+                  } catch (VisionException e) {
+                    assertThat(e.getExceptionCode())
+                        .isEqualTo(VisionExceptionCode.ANALYSIS_PENDING);
+                    return null;
+                  }
+                }));
+      }
+      List<Reservation> granted = new ArrayList<>();
+      for (var future : results) {
+        var token = future.get(10, TimeUnit.SECONDS);
+        if (token != null) granted.add(token);
+      }
+      assertThat(granted).hasSize(1);
+      assertThat(b.quota(1).pending()).isOne();
+      assertThat(b.quota(1).remaining()).isZero();
+      var token = granted.getFirst();
+      a.release(token);
+      var next = b.reserve(1);
+      b.release(token);
+      assertThat(a.quota(1).pending()).isOne();
+      b.charge(next);
+      b.release(next);
+      assertThat(a.quota(1).used()).isEqualTo(10);
+      assertThat(a.quota(2).remaining()).isEqualTo(10);
+      org.assertj.core.api.Assertions.assertThatThrownBy(() -> a.reserve(1))
+          .isInstanceOfSatisfying(
+              VisionException.class,
+              e ->
+                  assertThat(e.getExceptionCode())
+                      .isEqualTo(VisionExceptionCode.DAILY_ANALYSIS_LIMIT_EXCEEDED));
+    }
+  }
+
+  @Test
+  @DisplayName("Pod가 종료되면 미확정 예약만 풀리고 만료된 요청은 모델을 호출할 수 없다")
+  void 만료된_예약은_확정할_수_없다() {
+    var pod = admission(2, Duration.ofSeconds(1), 100);
+    var other = admission(2, Duration.ofSeconds(1), 100);
+    var pending = pod.reserve(1);
+    var used = pod.reserve(1);
+    pod.charge(used);
+    pod.destroy();
+    org.awaitility.Awaitility.await()
+        .atMost(Duration.ofSeconds(5))
+        .until(() -> other.quota(1).pending() == 0);
+    assertThat(other.quota(1).remaining()).isEqualTo(9);
+    org.assertj.core.api.Assertions.assertThatThrownBy(() -> other.charge(pending))
+        .isInstanceOf(VisionException.class);
+  }
+
+  @Test
+  @DisplayName("자정을 넘긴 이전 예약은 오늘 예약을 차감하거나 반납하지 않는다")
+  void 자정을_넘긴_예약을_분리한다() {
+    var pod = admission(2, Duration.ofMinutes(1), 100);
+    var old = pod.reserve(1);
+    redisTemplate.delete("bn:vision:{admission}:user:1");
+    var today = pod.reserve(1);
+    pod.charge(new Reservation(1, old.token(), 0));
+    pod.release(old);
+    assertThat(pod.quota(1).used()).isZero();
+    assertThat(pod.quota(1).pending()).isOne();
+    assertThat(pod.quota(1).resetsAt().toLocalTime()).isEqualTo(java.time.LocalTime.MIDNIGHT);
+    pod.release(today);
   }
 
   @Nested

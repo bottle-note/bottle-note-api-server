@@ -40,7 +40,7 @@ public abstract class AbstractHttpDecisionClient implements DecisionClient {
   }
 
   @Override
-  public final DecisionResult evaluate(DecisionRequest request) {
+  public final DecisionResult evaluate(DecisionRequest request, Runnable beforeSend) {
     if (!properties.hasApiKey()) {
       return Failure.of(DecisionFailureType.NOT_CONFIGURED, providerName + " API Key가 설정되지 않았습니다");
     }
@@ -50,7 +50,7 @@ public abstract class AbstractHttpDecisionClient implements DecisionClient {
     }
 
     long start = System.nanoTime();
-    Called called = call(request);
+    Called called = call(request, beforeSend);
     long elapsedMs = (System.nanoTime() - start) / 1_000_000;
     if (called.result() instanceof Failure failure) {
       log.warn(
@@ -92,7 +92,7 @@ public abstract class AbstractHttpDecisionClient implements DecisionClient {
    */
   protected abstract DecisionResult.Success toResult(String body, DecisionRequest request);
 
-  private Called call(DecisionRequest request) {
+  private Called call(DecisionRequest request, Runnable beforeSend) {
     byte[] body;
     try {
       body = objectMapper.writeValueAsBytes(toProviderRequest(request));
@@ -106,6 +106,7 @@ public abstract class AbstractHttpDecisionClient implements DecisionClient {
           Failure.of(DecisionFailureType.INVALID_REQUEST, SERIALIZATION_FAILURE_MESSAGE));
     }
 
+    beforeSend.run();
     HttpExchange exchange = transport.post(body);
     if (exchange instanceof HttpExchange.NotReceived notReceived) {
       return Called.of(

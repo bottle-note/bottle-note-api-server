@@ -7,6 +7,11 @@ public interface LabelReader {
 
   LabelReading read(InputImage photo);
 
+  default LabelReading read(InputImage photo, Runnable beforeSend) {
+    beforeSend.run();
+    return read(photo);
+  }
+
   /** 판독 캐시 키에 쓰는 설정 모델. */
   String model();
 

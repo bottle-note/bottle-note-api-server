@@ -59,24 +59,28 @@ public class VisionAnalysisService {
   private VisionAnalysisResult analyzeAdmitted(
       byte[] upload, Admission.Granted granted, AnalysisTrace trace) {
     try {
-      PreprocessResult preprocessed =
-          trace.run(
-              VisionStage.PREPROCESS,
-              () -> photoPreprocessor.preprocess(upload),
-              result ->
-                  result instanceof PreprocessResult.Accepted
-                      ? StageOutcome.COMPLETED
-                      : StageOutcome.FAILED);
-      return switch (preprocessed) {
-        case PreprocessResult.Rejected rejected ->
-            new VisionAnalysisResult.Failed(
-                trace.report(), VisionStage.PREPROCESS, rejected.reason());
-        case PreprocessResult.Accepted accepted ->
-            visionAnalysisRecordService.record(accepted.photo(), conclude(accepted.photo(), trace));
-      };
+      return analyzePhoto(upload, trace);
     } finally {
       release(granted);
     }
+  }
+
+  VisionAnalysisResult analyzePhoto(byte[] upload, AnalysisTrace trace) {
+    PreprocessResult preprocessed =
+        trace.run(
+            VisionStage.PREPROCESS,
+            () -> photoPreprocessor.preprocess(upload),
+            result ->
+                result instanceof PreprocessResult.Accepted
+                    ? StageOutcome.COMPLETED
+                    : StageOutcome.FAILED);
+    return switch (preprocessed) {
+      case PreprocessResult.Rejected rejected ->
+          new VisionAnalysisResult.Failed(
+              trace.report(), VisionStage.PREPROCESS, rejected.reason());
+      case PreprocessResult.Accepted accepted ->
+          visionAnalysisRecordService.record(accepted.photo(), conclude(accepted.photo(), trace));
+    };
   }
 
   // 반납 실패가 커밋한 결과나 원래 예외를 덮지 않게 한다. 남은 자리는 임대 시간이 지나면 풀린다

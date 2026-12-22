@@ -25,6 +25,7 @@ public class VisionCommandRules extends AbstractRules {
 
   private static final Set<String> COMMAND_SERVICES =
       Set.of(
+          "app.bottlenote.vision.service.UserVisionService",
           "app.bottlenote.vision.service.VisionAnalysisService",
           "app.bottlenote.vision.service.VisionAnalysisRecordService",
           "app.bottlenote.vision.service.VisionRegistrationService");

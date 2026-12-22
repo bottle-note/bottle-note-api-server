@@ -10,7 +10,12 @@ import app.external.imagereading.dto.response.ImageReadingResult;
  */
 public interface ImageReadingClient {
 
-  ImageReadingResult read(ImageReadingRequest request);
+  default ImageReadingResult read(ImageReadingRequest request) {
+    return read(request, () -> {});
+  }
+
+  /** 설정과 직렬화 검사를 통과한 뒤 HTTP 전송 직전에 beforeSend를 실행한다. */
+  ImageReadingResult read(ImageReadingRequest request, Runnable beforeSend);
 
   /**
    * 호출하기 전에 알 수 있는 공급자와 설정 모델의 식별자. 같은 입력의 판독 결과를 재사용할 때 키로 쓴다. 공급자가 실제로 응답한 모델은 {@link

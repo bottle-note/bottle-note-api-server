@@ -30,9 +30,12 @@ import app.bottlenote.vision.domain.StageRecord;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisResult;
 import app.bottlenote.vision.dto.request.VisionAnalysisRequest;
+import app.bottlenote.vision.exception.VisionException;
+import app.bottlenote.vision.exception.VisionExceptionCode;
 import app.bottlenote.vision.fixture.FakeCandidatePicker;
 import app.bottlenote.vision.fixture.FakeLabelReader;
 import app.bottlenote.vision.fixture.FakePhotoGate;
+import app.bottlenote.vision.fixture.FakeUserAnalysisAdmission;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
@@ -59,6 +62,67 @@ class VisionAnalysisServiceTest {
       new AlcoholLabelSearchInfo(List.of("glenallachie", "글렌알라키"), 8);
 
   private VisionPipeline pipeline = new VisionPipeline(null);
+
+  @Nested
+  @DisplayName("사용자 분석 차감")
+  class UserCharge {
+    private final FakeUserAnalysisAdmission admission = new FakeUserAnalysisAdmission();
+    private final UserVisionService userService =
+        new UserVisionService(admission, pipeline.service);
+    private final byte[] photo = jpeg(400, 200);
+
+    @Test
+    @DisplayName("기록 저장 실패 시 모델을 호출한 첫 요청만 차감하고 캐시 요청은 복구한다")
+    void 기록_실패_시_전송_여부를_확인한다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.analyses.failOnSave();
+      var first = userService.analyze(1, photo);
+      var cached = userService.analyze(1, photo);
+      assertThat(first.charged()).isTrue();
+      assertThat(cached.charged()).isFalse();
+      assertThat(cached.result().report().labelCacheHit()).isTrue();
+      for (var result : List.of(first, cached)) {
+        assertThat(result.result())
+            .isInstanceOfSatisfying(
+                VisionAnalysisResult.Failed.class,
+                failure ->
+                    assertThat(failure.reason()).isEqualTo(VisionFailureReason.RECORD_FAILED));
+      }
+      assertThat(userService.quota(1).remaining()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("판독 캐시 적중 후 후보 정렬만 호출해도 기록 실패 시 차감을 유지한다")
+    void 후보_정렬만_호출해도_차감한다() {
+      pipeline.reader.reads(new BottleLabel(true, true, "GlenAllachie", "", "", "", "", ""));
+      pipeline.catalog.respond(
+          AlcoholLabelSearchInfo.of(List.of("glenallachie")), List.of(EIGHT_FINISH, EIGHT));
+      pipeline.picker.answersNone();
+      analyze(photo);
+      pipeline.analyses.failOnSave();
+      var result = userService.analyze(1, photo);
+      assertThat(result.result().report().labelCacheHit()).isTrue();
+      assertThat(result.result()).isInstanceOf(VisionAnalysisResult.Failed.class);
+      assertThat(pipeline.picker.requests()).hasSize(2);
+      assertThat(result.charged()).isTrue();
+      assertThat(userService.quota(1).remaining()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("한도를 확정하지 못하면 병렬 판정과 판독을 둘 다 중단하고 예약을 반납한다")
+    void 차감_실패시_호출하지_않는다() {
+      admission.failCharge();
+      assertThatThrownBy(() -> userService.analyze(1, photo))
+          .isInstanceOfSatisfying(
+              VisionException.class,
+              e ->
+                  assertThat(e.getExceptionCode())
+                      .isEqualTo(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE));
+      assertThat(pipeline.gate.callCount()).isZero();
+      assertThat(pipeline.reader.callCount()).isZero();
+      assertThat(userService.quota(1).remaining()).isEqualTo(10);
+    }
+  }
 
   @Nested
   @DisplayName("결과 종류")

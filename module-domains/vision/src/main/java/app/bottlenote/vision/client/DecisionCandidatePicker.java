@@ -44,6 +44,12 @@ public class DecisionCandidatePicker implements CandidatePicker {
 
   @Override
   public CandidatePick pick(NormalizedPhoto photo, List<CandidateAlcohol> candidates) {
+    return pick(photo, candidates, () -> {});
+  }
+
+  @Override
+  public CandidatePick pick(
+      NormalizedPhoto photo, List<CandidateAlcohol> candidates, Runnable beforeSend) {
     Map<String, CandidateAlcohol> keyed = keyed(photo.fingerprint(), candidates);
     Map<String, String> options = new LinkedHashMap<>();
     keyed.forEach((key, candidate) -> options.put(key, describe(candidate)));
@@ -51,7 +57,8 @@ public class DecisionCandidatePicker implements CandidatePicker {
     options.put(AMBIGUOUS, "사진만으로는 둘 이상의 후보를 구분할 수 없습니다");
     DecisionQuestion.Choice question = new DecisionQuestion.Choice(instructions, options);
     DecisionResult result =
-        decisionClient.evaluate(DecisionRequest.of(photo.toInputImage(), QUESTION_KEY, question));
+        decisionClient.evaluate(
+            DecisionRequest.of(photo.toInputImage(), QUESTION_KEY, question), beforeSend);
     return switch (result) {
       case DecisionResult.Failure failure ->
           new CandidatePick.Unavailable(

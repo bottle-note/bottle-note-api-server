@@ -1,0 +1,45 @@
+package app.bottlenote.vision.fixture;
+
+import app.bottlenote.vision.domain.UserAnalysisAdmission;
+import java.time.OffsetDateTime;
+import java.util.HashSet;
+import java.util.Set;
+import java.util.UUID;
+import org.springframework.dao.DataAccessResourceFailureException;
+
+public class FakeUserAnalysisAdmission implements UserAnalysisAdmission {
+  private final Set<Reservation> pending = new HashSet<>();
+  private final Set<Reservation> used = new HashSet<>();
+  private boolean failCharge;
+
+  @Override
+  public Reservation reserve(long userId) {
+    var token = new Reservation(userId, UUID.randomUUID().toString(), Long.MAX_VALUE);
+    pending.add(token);
+    return token;
+  }
+
+  @Override
+  public void charge(Reservation reservation) {
+    if (failCharge) throw new DataAccessResourceFailureException("차감 실패");
+    if (!pending.remove(reservation)) throw new IllegalStateException("예약이 없거나 중복 차감했습니다");
+    used.add(reservation);
+  }
+
+  @Override
+  public void release(Reservation reservation) {
+    pending.remove(reservation);
+  }
+
+  @Override
+  public Quota quota(long userId) {
+    int charged = (int) used.stream().filter(r -> r.userId() == userId).count();
+    int waiting = (int) pending.stream().filter(r -> r.userId() == userId).count();
+    return new Quota(
+        DAILY_LIMIT, charged, waiting, DAILY_LIMIT - charged - waiting, OffsetDateTime.MAX);
+  }
+
+  public void failCharge() {
+    failCharge = true;
+  }
+}

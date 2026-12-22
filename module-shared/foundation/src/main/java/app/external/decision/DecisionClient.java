@@ -10,5 +10,10 @@ import app.external.decision.dto.response.DecisionResult;
  */
 public interface DecisionClient {
 
-  DecisionResult evaluate(DecisionRequest request);
+  default DecisionResult evaluate(DecisionRequest request) {
+    return evaluate(request, () -> {});
+  }
+
+  /** 설정과 직렬화 검사를 통과한 뒤 HTTP 전송 직전에 beforeSend를 실행한다. */
+  DecisionResult evaluate(DecisionRequest request, Runnable beforeSend);
 }

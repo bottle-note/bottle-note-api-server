@@ -59,12 +59,12 @@ public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
   }
 
   @Override
-  public ImageReadingResult read(ImageReadingRequest request) {
+  public ImageReadingResult read(ImageReadingRequest request, Runnable beforeSend) {
     if (!properties.hasApiKey()) {
       return Failure.of(ImageReadingFailureType.NOT_CONFIGURED, "OpenAI API Key가 설정되지 않았습니다");
     }
     long start = System.nanoTime();
-    Called called = call(request);
+    Called called = call(request, beforeSend);
     ImageReadingResult result = called.result();
     long elapsedMs = (System.nanoTime() - start) / 1_000_000;
     if (result instanceof Failure failure) {
@@ -85,7 +85,7 @@ public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
     return result;
   }
 
-  private Called call(ImageReadingRequest request) {
+  private Called call(ImageReadingRequest request, Runnable beforeSend) {
     byte[] body;
     try {
       body = objectMapper.writeValueAsBytes(mapper.toRequest(request, properties));
@@ -96,6 +96,7 @@ public class DefaultOpenAiImageReadingClient implements ImageReadingClient {
           Failure.of(ImageReadingFailureType.INVALID_REQUEST, "요청 본문을 JSON으로 직렬화할 수 없습니다"));
     }
 
+    beforeSend.run();
     HttpExchange exchange = transport.post(body);
     if (exchange instanceof HttpExchange.NotReceived notReceived) {
       return Called.of(
