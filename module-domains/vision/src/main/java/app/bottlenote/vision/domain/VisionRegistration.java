@@ -47,7 +47,11 @@ public class VisionRegistration extends BaseTimeEntity {
 
   /** 분석 기록의 라벨 값과 사진 key를 복사한다. 요청할 수 있는 결과인지는 호출 측이 먼저 확인한다. */
   public static VisionRegistration from(VisionAnalysis analysis) {
-    return new VisionRegistration(
-        analysis.getId(), analysis.getLabel(), analysis.getPhotoObjectKey());
+    return from(VisionRegistrationSource.from(analysis));
+  }
+
+  /** 잠금 조회로 읽은 값을 복사한다. 요청할 수 있는 결과인지는 호출 측이 먼저 확인한다. */
+  public static VisionRegistration from(VisionRegistrationSource source) {
+    return new VisionRegistration(source.analysisId(), source.label(), source.photoObjectKey());
   }
 }

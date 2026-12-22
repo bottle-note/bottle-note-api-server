@@ -1,10 +1,10 @@
 package app.bottlenote.vision.service;
 
-import app.bottlenote.vision.constant.VisionOutcome;
-import app.bottlenote.vision.domain.VisionAnalysis;
+import app.bottlenote.common.constant.AuditPrincipalType;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionRegistration;
 import app.bottlenote.vision.domain.VisionRegistrationRepository;
+import app.bottlenote.vision.domain.VisionRegistrationSource;
 import app.bottlenote.vision.dto.response.VisionRegistrationItem;
 import app.bottlenote.vision.exception.VisionException;
 import app.bottlenote.vision.exception.VisionExceptionCode;
@@ -32,32 +32,36 @@ public class VisionRegistrationService {
   public VisionRegistrationItem request(Long analysisId) {
     return visionAnalysisRepository
         .findByIdForUpdate(analysisId)
-        .map(this::findOrCreate)
+        .map(VisionRegistrationSource::from)
+        .map(source -> findOrCreate(source, AuditPrincipalType.ADMIN))
+        .map(VisionRegistrationItems::from)
         .orElseGet(() -> findExisting(analysisId));
   }
 
-  // 삭제된 분석은 관리자용 재조회 경로로 우회하지 않는다.
+  /**
+   * 본인이 올린 분석에 등록을 요청하고 요청 ID를 돌려준다. 잠금 순서와 격리 수준은 {@link #request}와 같다.
+   *
+   * <p>삭제된 분석은 기존 요청이 있어도 관리자용 재조회 경로로 우회하지 않고 없는 기록으로 응답한다.
+   */
   @Transactional(isolation = Isolation.READ_COMMITTED)
   public Long requestForUser(long userId, long analysisId) {
-    var analysis =
+    var source =
         visionAnalysisRepository
-            .findByIdForUpdate(analysisId)
-            .filter(row -> row.belongsToUser(userId) && row.getOutcome() != VisionOutcome.FAILED)
+            .findUserRegistrationSourceForUpdate(userId, analysisId)
             .orElseThrow(() -> new VisionException(VisionExceptionCode.ANALYSIS_NOT_FOUND));
-    if (!analysis.getOutcome().allowsRegistrationRequest()) {
-      throw new VisionException(VisionExceptionCode.REGISTRATION_NOT_ALLOWED);
-    }
-    return findOrCreate(analysis).id();
+    return findOrCreate(source, AuditPrincipalType.USER).getId();
   }
 
-  private VisionRegistrationItem findOrCreate(VisionAnalysis analysis) {
-    return visionRegistrationRepository
-        .findByAnalysisIdForUpdate(analysis.getId())
-        .map(VisionRegistrationItems::from)
-        .orElseGet(
-            () ->
-                VisionRegistrationItems.from(
-                    visionRegistrationRepository.save(newRegistration(analysis))));
+  private VisionRegistration findOrCreate(
+      VisionRegistrationSource source, AuditPrincipalType requester) {
+    var existing = visionRegistrationRepository.findByAnalysisIdForUpdate(source.analysisId());
+    // 관리자는 분석 결과가 바뀌었어도 기존 접수 건을 다시 조회한다.
+    if (requester == AuditPrincipalType.ADMIN && existing.isPresent()) return existing.get();
+    if (!source.outcome().allowsRegistrationRequest()) {
+      throw new VisionException(VisionExceptionCode.REGISTRATION_NOT_ALLOWED);
+    }
+    return existing.orElseGet(
+        () -> visionRegistrationRepository.save(VisionRegistration.from(source)));
   }
 
   // 분석 기록을 지운 뒤에도 기존 요청은 돌려준다
@@ -66,12 +70,5 @@ public class VisionRegistrationService {
         .findByAnalysisId(analysisId)
         .map(VisionRegistrationItems::from)
         .orElseThrow(() -> new VisionException(VisionExceptionCode.ANALYSIS_NOT_FOUND));
-  }
-
-  private static VisionRegistration newRegistration(VisionAnalysis analysis) {
-    if (!analysis.getOutcome().allowsRegistrationRequest()) {
-      throw new VisionException(VisionExceptionCode.REGISTRATION_NOT_ALLOWED);
-    }
-    return VisionRegistration.from(analysis);
   }
 }

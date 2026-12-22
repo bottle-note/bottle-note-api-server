@@ -1,6 +1,5 @@
 package app.bottlenote.vision.domain;
 
-import app.bottlenote.common.constant.AuditPrincipalType;
 import app.bottlenote.common.domain.BaseTimeEntity;
 import app.bottlenote.vision.constant.PhotoGateChoice;
 import app.bottlenote.vision.constant.VisionFailureReason;
@@ -112,11 +111,4 @@ public class VisionAnalysis extends BaseTimeEntity {
 
   @Column(name = "elapsed_ms", nullable = false)
   private Integer elapsedMs;
-
-  public boolean belongsToUser(long userId) {
-    var author = getCreatePrincipal();
-    return author != null
-        && author.getType() == AuditPrincipalType.USER
-        && Long.valueOf(userId).equals(author.getId());
-  }
 }
