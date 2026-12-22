@@ -156,26 +156,21 @@ public final class LabelEvidence {
   private LabelEvidence() {}
 
   public static Integer ageYears(BottleLabel label) {
-    return search(label).ageYears();
+    String name = joinNames(label.englishName(), label.koreanName());
+    String text = identifierText(label, labelText(label, name)).toLowerCase(Locale.ROOT);
+    return toAgeYears(numberHint(AGE, text));
   }
 
   static LabelSearch search(BottleLabel label) {
     String name = joinNames(label.englishName(), label.koreanName());
-    String visible = Objects.toString(label.visibleText(), "");
-    String fullText = (name + " " + visible).strip();
+    String fullText = labelText(label, name);
     var nameTerms = tokens(name).stream().sorted().toList();
     var normalized = tokens(fullText).stream().sorted().toList();
     var queryTerms = queryTerms(nameTerms);
     if (queryTerms.isEmpty()) queryTerms = queryTerms(normalized);
     var caskTerms = tokens(label.caskText()).stream().sorted().toList();
     var releaseTerms = tokens(label.editionText()).stream().sorted().toList();
-    var ids =
-        identifiers(
-            fullText
-                + " "
-                + Objects.toString(label.caskText(), "")
-                + " "
-                + Objects.toString(label.editionText(), ""));
+    var ids = identifiers(identifierText(label, fullText));
     String vintageText = Objects.toString(label.vintageText(), "").strip();
     Integer vintageYear =
         VINTAGE_YEAR.matcher(vintageText).matches() ? Integer.valueOf(vintageText) : null;
@@ -200,6 +195,18 @@ public final class LabelEvidence {
             caskTerms,
             releaseTerms,
             vintageYear == null ? ids.vintageYear() : vintageYear));
+  }
+
+  private static String labelText(BottleLabel label, String name) {
+    return (name + " " + label.visibleText()).strip();
+  }
+
+  private static String identifierText(BottleLabel label, String fullText) {
+    return fullText
+        + " "
+        + Objects.toString(label.caskText(), "")
+        + " "
+        + Objects.toString(label.editionText(), "");
   }
 
   static Identifiers catalogIdentifiers(String english, String korean, String age) {
@@ -288,15 +295,17 @@ public final class LabelEvidence {
     var batch = numberHint(BATCH, lower);
     var cask = numberHint(CASK, lower);
     var vintage = numberHint(VINTAGE, lower);
-    Integer years =
-        age.value() == null || age.value().equals("0") ? null : Integer.valueOf(age.value());
     Integer vintageYear = vintage.value() == null ? null : Integer.valueOf(vintage.value());
     return new Identifiers(
-        years,
+        toAgeYears(age),
         batch.value(),
         cask.value(),
         vintageYear,
         age.conflicting() || batch.conflicting() || cask.conflicting() || vintage.conflicting());
+  }
+
+  private static Integer toAgeYears(NumberHint age) {
+    return age.value() == null || age.value().equals("0") ? null : Integer.valueOf(age.value());
   }
 
   private static NumberHint numberHint(Pattern pattern, String text) {

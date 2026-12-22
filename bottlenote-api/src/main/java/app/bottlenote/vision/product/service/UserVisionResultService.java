@@ -2,10 +2,8 @@ package app.bottlenote.vision.product.service;
 
 import app.bottlenote.common.file.ServerFileViewUrlProvider;
 import app.bottlenote.common.file.ServerObjectKey;
-import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.product.dto.response.UserVisionAnalysisResponse;
 import app.bottlenote.vision.product.dto.response.UserVisionAnalysisResponse.VisionAlcohol;
-import app.bottlenote.vision.product.dto.response.UserVisionAnalysisResponse.VisionLabel;
 import app.bottlenote.vision.product.repository.VisionAlcoholQueryRepository;
 import app.bottlenote.vision.service.VisionAnalysisQueryService;
 import java.util.List;
@@ -30,18 +28,8 @@ public class UserVisionResultService {
             : Objects.requireNonNullElse(row.candidateAlcoholIds(), List.<Long>of());
     String photoUrl =
         photos.issue(ServerObjectKey.restore("vision/analyses", row.photoObjectKey()));
-    var outcome = row.outcome();
     var byId = alcohols.findByIds(ids);
     List<VisionAlcohol> ordered = ids.stream().map(byId::get).filter(Objects::nonNull).toList();
-    return new UserVisionAnalysisResponse(
-        analysisId,
-        outcome.name(),
-        outcome == VisionOutcome.MATCHED && !ordered.isEmpty() ? ordered.getFirst() : null,
-        outcome == VisionOutcome.CANDIDATES ? ordered : List.of(),
-        VisionLabel.from(row.label()),
-        outcome.allowsRegistrationRequest() && !row.requested(),
-        row.requested(),
-        null,
-        photoUrl);
+    return UserVisionAnalysisResponse.fromDetail(row, ordered, photoUrl);
   }
 }
