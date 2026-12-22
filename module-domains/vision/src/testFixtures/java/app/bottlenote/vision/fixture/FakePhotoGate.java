@@ -15,7 +15,11 @@ public class FakePhotoGate implements PhotoGate {
   private RuntimeException failure;
 
   @Override
-  public PhotoGateVerdict judge(InputImage photo) {
+  public PhotoGateVerdict judge(InputImage photo, Runnable beforeSend) {
+    if (!(verdict instanceof PhotoGateVerdict.Unavailable failure
+        && "NOT_CONFIGURED".equals(failure.cause()))) {
+      beforeSend.run();
+    }
     calls++;
     if (failure != null) {
       throw failure;

@@ -22,7 +22,11 @@ public class FakeLabelReader implements LabelReader {
           VisionFailureReason.READER_NOT_CONFIGURED, "판독 결과를 정하지 않았습니다");
 
   @Override
-  public LabelReading read(InputImage photo) {
+  public LabelReading read(InputImage photo, Runnable beforeSend) {
+    if (!(reading instanceof LabelReading.Failed failure
+        && failure.reason() == VisionFailureReason.READER_NOT_CONFIGURED)) {
+      beforeSend.run();
+    }
     photos.add(photo);
     return reading;
   }

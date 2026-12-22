@@ -17,7 +17,12 @@ public class FakeCandidatePicker implements CandidatePicker {
   private CandidatePick pick = new CandidatePick.Unavailable("NOT_CONFIGURED", ModelUsage.none());
 
   @Override
-  public CandidatePick pick(NormalizedPhoto photo, List<CandidateAlcohol> candidates) {
+  public CandidatePick pick(
+      NormalizedPhoto photo, List<CandidateAlcohol> candidates, Runnable beforeSend) {
+    if (!(pick instanceof CandidatePick.Unavailable failure
+        && "NOT_CONFIGURED".equals(failure.cause()))) {
+      beforeSend.run();
+    }
     requests.add(List.copyOf(candidates));
     return pick;
   }

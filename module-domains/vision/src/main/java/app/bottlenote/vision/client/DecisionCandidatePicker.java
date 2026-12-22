@@ -43,11 +43,6 @@ public class DecisionCandidatePicker implements CandidatePicker {
   }
 
   @Override
-  public CandidatePick pick(NormalizedPhoto photo, List<CandidateAlcohol> candidates) {
-    return pick(photo, candidates, () -> {});
-  }
-
-  @Override
   public CandidatePick pick(
       NormalizedPhoto photo, List<CandidateAlcohol> candidates, Runnable beforeSend) {
     Map<String, CandidateAlcohol> keyed = keyed(photo.fingerprint(), candidates);

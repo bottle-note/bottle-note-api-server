@@ -147,6 +147,24 @@ class RedisVisionStoreIntegrationTest {
   }
 
   @Test
+  @DisplayName("캐시 차감 취소를 반복해도 다른 Pod에서 차감한 사진은 유지한다")
+  void 캐시_분석_한_건만_복구한다() {
+    var first = admission(2, Duration.ofMinutes(1), 100);
+    var second = admission(2, Duration.ofMinutes(1), 100);
+    var model = first.reserve(1);
+    var cached = second.reserve(1);
+    first.charge(model);
+    second.charge(cached);
+    assertThat(first.quota(1).used()).isEqualTo(2);
+    second.refundUnsent(cached);
+    second.release(cached);
+    first.refundUnsent(cached);
+    first.release(model);
+    assertThat(second.quota(1).used()).isOne();
+    assertThat(second.quota(1).remaining()).isEqualTo(9);
+  }
+
+  @Test
   @DisplayName("자정을 넘긴 이전 예약은 오늘 예약을 차감하거나 반납하지 않는다")
   void 자정을_넘긴_예약을_분리한다() {
     var pod = admission(2, Duration.ofMinutes(1), 100);

@@ -59,13 +59,13 @@ public class VisionAnalysisService {
   private VisionAnalysisResult analyzeAdmitted(
       byte[] upload, Admission.Granted granted, AnalysisTrace trace) {
     try {
-      return analyzePhoto(upload, trace);
+      return analyzePhoto(upload, trace, () -> {});
     } finally {
       release(granted);
     }
   }
 
-  VisionAnalysisResult analyzePhoto(byte[] upload, AnalysisTrace trace) {
+  VisionAnalysisResult analyzePhoto(byte[] upload, AnalysisTrace trace, Runnable beforeCommit) {
     PreprocessResult preprocessed =
         trace.run(
             VisionStage.PREPROCESS,
@@ -79,7 +79,8 @@ public class VisionAnalysisService {
           new VisionAnalysisResult.Failed(
               trace.report(), VisionStage.PREPROCESS, rejected.reason());
       case PreprocessResult.Accepted accepted ->
-          visionAnalysisRecordService.record(accepted.photo(), conclude(accepted.photo(), trace));
+          visionAnalysisRecordService.record(
+              accepted.photo(), conclude(accepted.photo(), trace), beforeCommit);
     };
   }
 

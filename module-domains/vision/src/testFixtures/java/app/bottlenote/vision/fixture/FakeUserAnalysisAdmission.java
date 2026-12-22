@@ -11,6 +11,8 @@ public class FakeUserAnalysisAdmission implements UserAnalysisAdmission {
   private final Set<Reservation> pending = new HashSet<>();
   private final Set<Reservation> used = new HashSet<>();
   private boolean failCharge;
+  private boolean loseChargeResponse;
+  private boolean failRefund;
   private boolean failQuota;
 
   public void failQuota() {
@@ -29,6 +31,13 @@ public class FakeUserAnalysisAdmission implements UserAnalysisAdmission {
     if (failCharge) throw new DataAccessResourceFailureException("차감 실패");
     if (!pending.remove(reservation)) throw new IllegalStateException("예약이 없거나 중복 차감했습니다");
     used.add(reservation);
+    if (loseChargeResponse) throw new DataAccessResourceFailureException("차감 응답 유실");
+  }
+
+  @Override
+  public void refundUnsent(Reservation reservation) {
+    if (failRefund) throw new DataAccessResourceFailureException("복구 실패");
+    used.remove(reservation);
   }
 
   @Override
@@ -43,6 +52,14 @@ public class FakeUserAnalysisAdmission implements UserAnalysisAdmission {
     int waiting = (int) pending.stream().filter(r -> r.userId() == userId).count();
     return new Quota(
         DAILY_LIMIT, charged, waiting, DAILY_LIMIT - charged - waiting, OffsetDateTime.MAX);
+  }
+
+  public void loseChargeResponse() {
+    loseChargeResponse = true;
+  }
+
+  public void failRefund() {
+    failRefund = true;
   }
 
   public void failCharge() {

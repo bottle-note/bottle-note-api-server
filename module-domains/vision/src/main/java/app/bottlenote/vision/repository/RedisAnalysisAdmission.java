@@ -156,6 +156,11 @@ public class RedisAnalysisAdmission
   }
 
   @Override
+  public void refundUnsent(Reservation reservation) {
+    redisTemplate.opsForHash().delete(USER_KEY_PREFIX + reservation.userId(), reservation.token());
+  }
+
+  @Override
   public void release(Reservation reservation) {
     release(new Admission.Granted(reservation.token()));
   }
