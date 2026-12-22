@@ -1,4 +1,5 @@
 # main(aafb311e) product-api의 requestMappingHandlerMapping 라우트 97개 (컨트롤러 93, springdoc 2, /error 2).
+# Product 라벨 분석과 잔여량 조회를 추가해 총 99개다.
 # 출처: product-api 실행 시 /actuator/mappings 결과. 메서드 조건이 없는 매핑은 *로 적는다.
 # 형식: 메서드 경로 [consumes=..] [produces=..] [params=..] [headers=..]. 비어 있는 조건은 적지 않는다.
 * /error
@@ -62,6 +63,7 @@ GET /api/v1/scenarios
 GET /api/v1/scenarios/{scenarioId}
 GET /api/v1/tasting-tags/extract
 GET /api/v1/users/current
+GET /api/v1/vision/quota
 GET /api/v2/agreements/status
 GET /api/v2/auth/admin/permissions
 GET /api/v2/auth/apple/nonce
@@ -90,6 +92,7 @@ POST /api/v1/reports/user
 POST /api/v1/review/reply/register/{reviewId}
 POST /api/v1/reviews
 POST /api/v1/scenarios/{scenarioId}/evaluate
+POST /api/v1/vision/analyses consumes=multipart/form-data
 POST /api/v2/agreements
 POST /api/v2/auth/agent
 POST /api/v2/auth/apple
