@@ -18,6 +18,20 @@ import java.util.function.Supplier;
 
 /** 분석 한 번의 단계 결과와 소요 시간을 모은다. 요청마다 새로 만들며 다른 분석과 공유하지 않는다. */
 final class AnalysisTrace {
+  private final Runnable beforeSend;
+
+  AnalysisTrace() {
+    this(() -> {});
+  }
+
+  AnalysisTrace(Runnable beforeSend) {
+    this.beforeSend = beforeSend;
+  }
+
+  Runnable beforeSend() {
+    return beforeSend;
+  }
+
   private final long startedAt = System.nanoTime();
   private final List<StageRecord> stages = new ArrayList<>();
   private final List<PendingCall> llmCalls = new ArrayList<>();

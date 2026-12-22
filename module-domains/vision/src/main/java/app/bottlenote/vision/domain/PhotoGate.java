@@ -6,4 +6,9 @@ import app.external.media.InputImage;
 public interface PhotoGate {
 
   PhotoGateVerdict judge(InputImage photo);
+
+  default PhotoGateVerdict judge(InputImage photo, Runnable beforeSend) {
+    beforeSend.run();
+    return judge(photo);
+  }
 }

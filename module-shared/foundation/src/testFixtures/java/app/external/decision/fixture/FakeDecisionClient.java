@@ -18,8 +18,12 @@ public class FakeDecisionClient implements DecisionClient {
   private DecisionResult result = notConfigured();
 
   @Override
-  public DecisionResult evaluate(DecisionRequest request) {
+  public DecisionResult evaluate(DecisionRequest request, Runnable beforeSend) {
     requests.add(Objects.requireNonNull(request, "request는 필수입니다"));
+    if (!(result instanceof DecisionResult.Failure failure
+        && failure.type() == DecisionFailureType.NOT_CONFIGURED)) {
+      beforeSend.run();
+    }
     return result;
   }
 

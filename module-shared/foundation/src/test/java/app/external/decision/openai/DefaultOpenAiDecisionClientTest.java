@@ -331,8 +331,11 @@ class DefaultOpenAiDecisionClientTest {
       OpenAiDecisionsProperties properties = properties();
       properties.setReadTimeout(Duration.ofMillis(200));
 
-      Failure failure = failure(client(properties).evaluate(noulRequest()));
+      var attempts = new java.util.concurrent.atomic.AtomicInteger();
+      Failure failure =
+          failure(client(properties).evaluate(noulRequest(), attempts::incrementAndGet));
 
+      assertThat(attempts.get()).isEqualTo(1);
       assertThat(failure.type()).isEqualTo(DecisionFailureType.TIMEOUT);
     }
 
@@ -399,13 +402,32 @@ class DefaultOpenAiDecisionClientTest {
     }
 
     @Test
+    @DisplayName("전송 직전 확인이 실패하면 공급자에게 요청을 보내지 않는다")
+    void 전송_직전에_중단할_수_있다() {
+      var client = client(properties());
+      org.assertj.core.api.Assertions.assertThatThrownBy(
+              () ->
+                  client.evaluate(
+                      noulRequest(),
+                      () -> {
+                        throw new IllegalStateException("중단");
+                      }))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage("중단");
+      assertThat(server.requestCount()).isZero();
+    }
+
+    @Test
     @DisplayName("API Key가 없으면 요청을 보내지 않고 NOT_CONFIGURED를 반환한다")
     void evaluate_API_Key_미설정을_처리할_수_있다() {
       OpenAiDecisionsProperties properties = properties();
       properties.setApiKey(null);
 
-      Failure failure = failure(client(properties).evaluate(noulRequest()));
+      var attempts = new java.util.concurrent.atomic.AtomicInteger();
+      Failure failure =
+          failure(client(properties).evaluate(noulRequest(), attempts::incrementAndGet));
 
+      assertThat(attempts.get()).isEqualTo(0);
       assertThat(failure.type()).isEqualTo(DecisionFailureType.NOT_CONFIGURED);
       assertThat(server.requestCount()).isZero();
     }

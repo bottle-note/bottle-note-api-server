@@ -27,10 +27,14 @@ public class FakeImageReadingClient implements ImageReadingClient {
       ImageReadingResult.Failure.of(ImageReadingFailureType.NOT_CONFIGURED, "결과를 설정하지 않았습니다");
 
   @Override
-  public ImageReadingResult read(ImageReadingRequest request) {
+  public ImageReadingResult read(ImageReadingRequest request, Runnable beforeSend) {
     requests.add(Objects.requireNonNull(request, "request는 필수입니다"));
     if (!results.isEmpty()) {
       last = results.poll();
+    }
+    if (!(last instanceof ImageReadingResult.Failure failure
+        && failure.type() == ImageReadingFailureType.NOT_CONFIGURED)) {
+      beforeSend.run();
     }
     return last;
   }

@@ -24,7 +24,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.Comment;
 import org.hibernate.annotations.Type;
 
-/** 라벨 사진 분석 기록. 관리자가 올린 사진 한 장의 분석 한 번이 한 행이다. */
+/** 라벨 사진 분석 기록. 사용자 또는 관리자가 올린 사진 한 장의 분석 한 번이 한 행이다. */
 @Comment("라벨 사진 분석 기록")
 @Entity(name = "vision_analysis")
 @Table(name = "vision_analyses")

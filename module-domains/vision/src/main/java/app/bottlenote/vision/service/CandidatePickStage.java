@@ -32,7 +32,7 @@ class CandidatePickStage {
     CandidatePick pick =
         trace.run(
             VisionStage.CANDIDATE_PICK,
-            () -> candidatePicker.pick(photo, candidates),
+            () -> candidatePicker.pick(photo, candidates, trace.beforeSend()),
             result ->
                 result instanceof CandidatePick.Picked
                     ? StageOutcome.COMPLETED

@@ -100,7 +100,9 @@ class LabelReadingStage {
   private Optional<VisionOutcome> judge(NormalizedPhoto photo, AnalysisTrace trace) {
     PhotoGateVerdict verdict =
         trace.run(
-            VisionStage.PHOTO_GATE, () -> photoGate.judge(photo.toInputImage()), this::gateOutcome);
+            VisionStage.PHOTO_GATE,
+            () -> photoGate.judge(photo.toInputImage(), trace.beforeSend()),
+            this::gateOutcome);
     trace.gate(verdict);
     trace.llm(VisionStage.PHOTO_GATE, verdict.exchange(), verdict.usage());
     return stopOutcome(verdict);
@@ -119,9 +121,17 @@ class LabelReadingStage {
       NormalizedPhoto photo, LabelCacheKey key, AnalysisTrace trace) {
     CompletableFuture<Timed<PhotoGateVerdict>> gate =
         CompletableFuture.supplyAsync(
-            withCallerContext(() -> Timed.of(() -> photoGate.judge(photo.toInputImage()))),
+            withCallerContext(
+                () -> Timed.of(() -> photoGate.judge(photo.toInputImage(), trace.beforeSend()))),
             photoGateExecutor);
-    Timed<LabelReading> reading = Timed.of(() -> labelReader.read(photo.toInputImage()));
+    Timed<LabelReading> reading;
+    try {
+      reading = Timed.of(() -> labelReader.read(photo.toInputImage(), trace.beforeSend()));
+    } catch (RuntimeException | Error failure) {
+      // 병렬 판정이 끝나기 전에 예약을 반납하지 않는다.
+      gate.handle((result, error) -> null).join();
+      throw failure;
+    }
     Timed<PhotoGateVerdict> verdict = await(gate);
 
     // 화면과 기록이 같은 순서로 보이도록 판정을 먼저 기록한다
@@ -211,7 +221,7 @@ class LabelReadingStage {
     LabelReading reading =
         trace.run(
             VisionStage.LABEL_READING,
-            () -> labelReader.read(photo.toInputImage()),
+            () -> labelReader.read(photo.toInputImage(), trace.beforeSend()),
             LabelReadingStage::readingOutcome);
     return toResult(reading, key, trace);
   }

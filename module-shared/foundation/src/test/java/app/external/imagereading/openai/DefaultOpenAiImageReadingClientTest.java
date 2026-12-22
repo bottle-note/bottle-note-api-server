@@ -139,13 +139,31 @@ class DefaultOpenAiImageReadingClientTest {
   class FailureCase {
 
     @Test
+    @DisplayName("전송 직전 확인이 실패하면 공급자에게 요청을 보내지 않는다")
+    void 전송_직전에_중단할_수_있다() {
+      var client = client(properties());
+      org.assertj.core.api.Assertions.assertThatThrownBy(
+              () ->
+                  client.read(
+                      request(),
+                      () -> {
+                        throw new IllegalStateException("중단");
+                      }))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage("중단");
+      assertThat(server.requestCount()).isZero();
+    }
+
+    @Test
     @DisplayName("API Key가 없으면 요청을 보내지 않고 NOT_CONFIGURED 실패를 반환한다")
     void read_API_Key_미설정을_처리할_수_있다() {
       OpenAiImageReadingProperties properties = properties();
       properties.setApiKey(" ");
 
-      Failure failure = failure(client(properties).read(request()));
+      var attempts = new java.util.concurrent.atomic.AtomicInteger();
+      Failure failure = failure(client(properties).read(request(), attempts::incrementAndGet));
 
+      assertThat(attempts.get()).isEqualTo(0);
       assertThat(failure.type()).isEqualTo(ImageReadingFailureType.NOT_CONFIGURED);
       assertThat(server.requestCount()).isZero();
     }
@@ -178,8 +196,10 @@ class DefaultOpenAiImageReadingClientTest {
       OpenAiImageReadingProperties properties = properties();
       properties.setReadTimeout(Duration.ofMillis(200));
 
-      Failure failure = failure(client(properties).read(request()));
+      var attempts = new java.util.concurrent.atomic.AtomicInteger();
+      Failure failure = failure(client(properties).read(request(), attempts::incrementAndGet));
 
+      assertThat(attempts.get()).isEqualTo(1);
       assertThat(failure.type()).isEqualTo(ImageReadingFailureType.TIMEOUT);
       assertThat(failure.retryable()).isTrue();
     }
