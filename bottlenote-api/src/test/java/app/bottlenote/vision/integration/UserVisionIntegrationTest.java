@@ -201,6 +201,33 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
     }
   }
 
+  @Test
+  @DisplayName("파일을 읽다 예외가 나면 내부 오류 원문과 미확인 차감 여부를 노출하지 않는다")
+  void 내부_오류를_노출하지_않는다() throws Exception {
+    var broken =
+        new org.springframework.mock.web.MockMultipartFile("photo", photo) {
+          @Override
+          public byte[] getBytes() throws java.io.IOException {
+            throw new java.io.IOException("internal file location");
+          }
+        };
+    var result =
+        mockMvcTester
+            .post()
+            .uri(ANALYSES)
+            .header("Authorization", bearer)
+            .multipart()
+            .file(broken)
+            .exchange();
+    result.assertThat().hasStatus(500);
+    var json = body(result);
+    assertThat(json.at("/errors/0/code").asText()).isEqualTo("UNKNOWN_ERROR");
+    assertThat(json.at("/errors/0/message").asText()).isEqualTo("서버 내부 오류가 발생했습니다.");
+    assertThat(json.at("/meta/charged").isMissingNode()).isTrue();
+    assertThat(json.toString()).doesNotContain("internal file location");
+    assertThat(remaining()).isEqualTo(10);
+  }
+
   @LocalServerPort int port;
 
   @Test

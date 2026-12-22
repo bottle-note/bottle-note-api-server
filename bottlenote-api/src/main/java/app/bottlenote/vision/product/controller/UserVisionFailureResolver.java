@@ -1,5 +1,10 @@
 package app.bottlenote.vision.product.controller;
 
+import static app.bottlenote.global.exception.custom.code.ValidExceptionCode.UNKNOWN_ERROR;
+
+import app.bottlenote.global.data.response.Error;
+import app.bottlenote.global.data.response.GlobalResponse;
+import app.bottlenote.global.exception.custom.AbstractCustomException;
 import app.bottlenote.vision.exception.VisionException;
 import app.bottlenote.vision.exception.VisionExceptionCode;
 import jakarta.servlet.http.HttpServletRequest;
@@ -7,18 +12,23 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.stereotype.Component;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.ModelAndView;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class UserVisionFailureResolver implements HandlerExceptionResolver, Ordered {
@@ -41,13 +51,26 @@ public class UserVisionFailureResolver implements HandlerExceptionResolver, Orde
           case HttpMediaTypeNotSupportedException type -> VisionExceptionCode.PHOTO_REQUIRED;
           default -> null;
         };
-    if (code == null) return null;
-    var entity =
-        UserVisionErrors.response(
-            code,
-            !upload || code == VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE
-                ? null
-                : Boolean.FALSE);
+    ResponseEntity<GlobalResponse> entity;
+    if (code != null) {
+      entity =
+          UserVisionErrors.response(
+              code,
+              !upload || code == VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE
+                  ? null
+                  : Boolean.FALSE);
+    } else if (handler instanceof HandlerMethod method
+        && method.getBeanType() == UserVisionController.class
+        && !(ex instanceof AbstractCustomException)
+        && !(ex instanceof ErrorResponse)) {
+      // 예기치 않은 실패에는 내부 예외 원문과 확인하지 못한 차감 여부를 싣지 않는다.
+      log.error("[Vision] 사용자 요청 처리 실패 cause={}", ex.getClass().getName());
+      entity =
+          GlobalResponse.error(
+              new Error(UNKNOWN_ERROR, UNKNOWN_ERROR.getHttpStatus(), "서버 내부 오류가 발생했습니다."));
+    } else {
+      return null;
+    }
     var output = new ServletServerHttpResponse(response);
     output.setStatusCode(entity.getStatusCode());
     try {
