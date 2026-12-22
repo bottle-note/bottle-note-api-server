@@ -4,23 +4,40 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import app.bottlenote.vision.exception.VisionExceptionCode;
 import app.bottlenote.vision.product.controller.UserVisionErrors;
+import com.fasterxml.jackson.databind.JsonNode;
+import io.jsonwebtoken.Jwts;
+import io.jsonwebtoken.SignatureAlgorithm;
+import io.jsonwebtoken.io.Decoders;
+import io.jsonwebtoken.security.Keys;
+import java.io.IOException;
+import java.util.Date;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
 
 @Tag("integration")
 @DisplayName("[integration] Product 라벨 분석 OpenAPI")
 class UserVisionOpenApiContractIntegrationTest extends OpenApiSpecTestSupport {
+  private static final String ANALYSES = "/api/v1/vision/analyses";
+  private static final String QUOTA = "/api/v1/vision/quota";
+  private static final String POST = "/paths/~1api~1v1~1vision~1analyses/post";
+  private static final String GET = "/paths/~1api~1v1~1vision~1quota/get";
+  private static final String ERROR_CONTENT = "/content/application~1json";
+
+  @Value("${security.jwt.secret-key}")
+  private String jwtSecret;
+
   @Test
   @DisplayName("두 요청에 인증을 요구하고 사진 한 장과 사용자용 결과만 문서화한다")
   void 사용자_계약을_문서화한다() {
     var spec = fetchSpec();
-    var post = spec.at("/paths/~1api~1v1~1vision~1analyses/post");
-    var get = spec.at("/paths/~1api~1v1~1vision~1quota/get");
-    for (var op : java.util.List.of(post, get)) {
+    var post = spec.at(POST);
+    var get = spec.at(GET);
+    for (var op : List.of(post, get)) {
       assertThat(op.at("/security/0").has("bearerAuth")).isTrue();
-      assertThat(op.at("/responses/401").isMissingNode()).isFalse();
-      assertThat(op.at("/responses/403").isMissingNode()).isFalse();
     }
     var request = resolve(spec, post.at("/requestBody/content/multipart~1form-data/schema"));
     assertThat(request.at("/properties/photo/format").asText()).isEqualTo("binary");
@@ -35,26 +52,151 @@ class UserVisionOpenApiContractIntegrationTest extends OpenApiSpecTestSupport {
   }
 
   @Test
-  @DisplayName("오류별 예시는 실제 상태·코드·문구와 일치하고 429 세 경우를 구분한다")
-  void 오류별_복구_안내를_제공한다() {
-    var responses = fetchSpec().at("/paths/~1api~1v1~1vision~1analyses/post/responses");
-    for (int status : new int[] {400, 413, 415, 422, 429, 500, 502, 503}) {
-      var json = responses.path(String.valueOf(status)).at("/content/application~1json");
-      assertThat(json.at("/schema/$ref").asText()).isEqualTo("#/components/schemas/ErrorResponse");
-      assertThat(json.path("examples").size()).isPositive();
-      for (var example : json.path("examples")) {
-        var body = example.path("value");
-        var code = VisionExceptionCode.valueOf(body.at("/errors/0/code").asText());
-        assertThat(code.getHttpStatus().value()).isEqualTo(status);
-        assertThat(body.at("/errors/0/message").asText()).isEqualTo(UserVisionErrors.message(code));
-        if (code != VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE)
-          assertThat(body.at("/meta/charged").isBoolean()).isTrue();
-      }
+  @DisplayName("인증 실패 예시는 두 API의 실제 미인증 및 만료 응답과 일치한다")
+  void 인증_오류를_문서화한다() throws IOException {
+    var spec = fetchSpec();
+    String expired =
+        Jwts.builder()
+            .setExpiration(new Date(1))
+            .signWith(
+                Keys.hmacShaKeyFor(Decoders.BASE64.decode(jwtSecret)), SignatureAlgorithm.HS512)
+            .compact();
+    for (var op : List.of(spec.at(POST), spec.at(GET))) {
+      assertThat(childNamesOf(examples(op, 401)))
+          .containsExactlyInAnyOrder(
+              "JWT_TOKEN_EXCEPTION",
+              "MALFORMED_TOKEN",
+              "INVALID_SIGNATURE",
+              "UNSUPPORTED_TOKEN",
+              "ILLEGAL_ARGUMENT");
+      assertThat(childNamesOf(examples(op, 403))).containsExactly("EXPIRED_TOKEN");
     }
-    assertThat(responses.at("/429/description").asText())
-        .contains(
-            "DAILY_ANALYSIS_LIMIT_EXCEEDED",
-            "ANALYSIS_PENDING",
-            "ANALYSIS_CONCURRENCY_LIMIT_EXCEEDED");
+    assertAuthentication(
+        spec.at(POST),
+        401,
+        "JWT_TOKEN_EXCEPTION",
+        mockMvcTester.post().uri(ANALYSES).multipart().exchange());
+    assertAuthentication(
+        spec.at(GET), 401, "JWT_TOKEN_EXCEPTION", mockMvcTester.get().uri(QUOTA).exchange());
+    assertAuthentication(
+        spec.at(GET),
+        401,
+        "MALFORMED_TOKEN",
+        mockMvcTester.get().uri(QUOTA).header("Authorization", "Bearer malformed").exchange());
+    assertAuthentication(
+        spec.at(POST),
+        403,
+        "EXPIRED_TOKEN",
+        mockMvcTester
+            .post()
+            .uri(ANALYSES)
+            .header("Authorization", "Bearer " + expired)
+            .multipart()
+            .exchange());
+    assertAuthentication(
+        spec.at(GET),
+        403,
+        "EXPIRED_TOKEN",
+        mockMvcTester.get().uri(QUOTA).header("Authorization", "Bearer " + expired).exchange());
+  }
+
+  @Test
+  @DisplayName("분석 오류의 차감 필드는 선택 항목이며 429는 세 오류의 미차감 예시를 제공한다")
+  void 요청_거절을_문서화한다() {
+    var spec = fetchSpec();
+    var post = spec.at(POST);
+    for (int status : new int[] {400, 413, 415, 422, 429, 500, 502, 503}) {
+      var schema = resolve(spec, post.at("/responses/" + status + ERROR_CONTENT + "/schema"));
+      var meta = resolve(spec, schema.at("/properties/meta"));
+      assertThat(meta.at("/properties/charged/type").asText()).isEqualTo("boolean");
+      assertThat(meta.path("required")).noneMatch(field -> field.asText().equals("charged"));
+      assertThat(examples(post, status).size()).isPositive();
+    }
+
+    assertThat(childNamesOf(examples(post, 429)))
+        .containsExactlyInAnyOrder(
+            "DAILY_ANALYSIS_LIMIT_EXCEEDED_NOT_CHARGED",
+            "ANALYSIS_PENDING_NOT_CHARGED",
+            "ANALYSIS_CONCURRENCY_LIMIT_EXCEEDED_NOT_CHARGED");
+    assertVisionExample(post, VisionExceptionCode.PHOTO_REQUIRED, false);
+    assertVisionExample(post, VisionExceptionCode.PHOTO_SINGLE_REQUIRED, false);
+    assertVisionExample(post, VisionExceptionCode.PHOTO_TOO_LARGE, false);
+    assertVisionExample(post, VisionExceptionCode.PHOTO_RESOLUTION_EXCEEDED, false);
+    assertVisionExample(post, VisionExceptionCode.PHOTO_UNSUPPORTED_FORMAT, false);
+    assertVisionExample(post, VisionExceptionCode.PHOTO_DECODE_FAILED, false);
+    assertVisionExample(post, VisionExceptionCode.DAILY_ANALYSIS_LIMIT_EXCEEDED, false);
+    assertVisionExample(post, VisionExceptionCode.ANALYSIS_PENDING, false);
+    assertVisionExample(post, VisionExceptionCode.ANALYSIS_CONCURRENCY_LIMIT_EXCEEDED, false);
+    assertThat(post.at("/responses/429/description").asText())
+        .contains("다음 자정", "끝난 뒤 잔여량", "잠시 뒤 재시도");
+  }
+
+  @Test
+  @DisplayName("서버 오류는 같은 코드의 차감 및 미차감과 필드가 생략된 경우를 구분한다")
+  void 서버_오류의_차감_여부를_문서화한다() {
+    var spec = fetchSpec();
+    var post = spec.at(POST);
+    for (var code :
+        List.of(
+            VisionExceptionCode.LABEL_READER_REJECTED,
+            VisionExceptionCode.LABEL_READER_NOT_CONFIGURED,
+            VisionExceptionCode.PHOTO_STORAGE_FAILED,
+            VisionExceptionCode.ANALYSIS_RECORD_FAILED)) {
+      assertVisionExample(post, code, true);
+      assertVisionExample(post, code, false);
+    }
+    assertVisionExample(post, VisionExceptionCode.LABEL_READER_UNAVAILABLE, true);
+    assertVisionExample(post, VisionExceptionCode.LABEL_OUTPUT_INVALID, true);
+    for (var op : List.of(post, spec.at(GET))) {
+      assertVisionExample(op, VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE, null);
+      var unknown = exampleBody(op, 500, "UNKNOWN_ERROR");
+      assertEnvelope(unknown, 500, "UNKNOWN_ERROR");
+      assertThat(unknown.at("/meta/charged").isMissingNode()).isTrue();
+    }
+  }
+
+  private void assertAuthentication(JsonNode op, int status, String code, MvcTestResult result)
+      throws IOException {
+    result.assertThat().hasStatus(status);
+    var actual = mapper.readTree(result.getResponse().getContentAsByteArray());
+    var documented = exampleBody(op, status, code);
+    assertEnvelope(documented, status, code);
+    assertThat(documented.path("errors")).isEqualTo(actual.path("errors"));
+    assertThat(documented.at("/meta/charged").isMissingNode()).isTrue();
+    assertThat(actual.at("/meta/charged").isMissingNode()).isTrue();
+  }
+
+  private void assertVisionExample(JsonNode op, VisionExceptionCode code, Boolean charged) {
+    int status = code.getHttpStatus().value();
+    String suffix = charged == null ? "" : charged ? "_CHARGED" : "_NOT_CHARGED";
+    var body = exampleBody(op, status, code.name() + suffix);
+    assertEnvelope(body, status, code.name());
+    assertThat(body.at("/errors/0/status").asText()).isEqualTo(code.getHttpStatus().name());
+    assertThat(body.at("/errors/0/message").asText()).isEqualTo(UserVisionErrors.message(code));
+    var field = body.at("/meta/charged");
+    if (charged == null) {
+      assertThat(field.isMissingNode()).isTrue();
+    } else {
+      assertThat(field.isBoolean()).isTrue();
+      assertThat(field.booleanValue()).isEqualTo(charged);
+    }
+  }
+
+  private void assertEnvelope(JsonNode body, int status, String code) {
+    assertThat(body.path("success").isBoolean()).isTrue();
+    assertThat(body.path("success").booleanValue()).isFalse();
+    assertThat(body.path("code").isIntegralNumber()).isTrue();
+    assertThat(body.path("code").intValue()).isEqualTo(status);
+    assertThat(body.path("data").isArray()).isTrue();
+    assertThat(body.path("data").size()).isZero();
+    assertThat(body.at("/errors/0/code").asText()).isEqualTo(code);
+  }
+
+  private JsonNode exampleBody(JsonNode op, int status, String key) {
+    return examples(op, status).path(key).path("value");
+  }
+
+  private JsonNode examples(JsonNode op, int status) {
+    return op.at("/responses/" + status + ERROR_CONTENT + "/examples");
   }
 }
