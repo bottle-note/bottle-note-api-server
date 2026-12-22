@@ -45,11 +45,6 @@ public class ImageReadingLabelReader implements LabelReader {
   }
 
   @Override
-  public LabelReading read(InputImage photo) {
-    return read(photo, () -> {});
-  }
-
-  @Override
   public LabelReading read(InputImage photo, Runnable beforeSend) {
     ImageReadingResult result =
         imageReadingClient.read(

@@ -13,6 +13,9 @@ public interface UserAnalysisAdmission {
 
   void charge(Reservation reservation);
 
+  /** 모델 전송 전에 실패하거나 캐시 결과를 저장하지 못한 예약의 차감만 취소한다. */
+  void refundUnsent(Reservation reservation);
+
   void release(Reservation reservation);
 
   Quota quota(long userId);

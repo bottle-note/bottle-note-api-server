@@ -22,6 +22,7 @@ import app.bottlenote.vision.exception.VisionExceptionCode;
 import app.bottlenote.vision.fixture.FakeCandidatePicker;
 import app.bottlenote.vision.fixture.FakeLabelReader;
 import app.bottlenote.vision.fixture.FakePhotoGate;
+import app.bottlenote.vision.fixture.FakeUserAnalysisAdmission;
 import app.bottlenote.vision.fixture.InMemoryVisionPhotoStorage;
 import app.bottlenote.vision.repository.RedisAnalysisAdmission;
 import app.bottlenote.vision.repository.RedisLabelReadingCache;
@@ -130,6 +131,32 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
     connectionFactory.destroy();
     jdbcTemplate.update("DELETE FROM vision_registration_requests");
     jdbcTemplate.update("DELETE FROM vision_analyses");
+  }
+
+  @Test
+  @DisplayName("모델을 호출하지 않은 캐시 분석의 차감에 실패하면 새 분석과 사진을 남기지 않는다")
+  void 캐시_차감_실패시_분석과_사진을_정리한다() {
+    reader.reads(LABEL);
+    var first = analyze();
+    var limit = new FakeUserAnalysisAdmission();
+    limit.failCharge();
+    var userService = new UserVisionService(limit, service);
+
+    assertThatThrownBy(() -> userService.analyze(1, heic()))
+        .isInstanceOfSatisfying(
+            VisionException.class,
+            e ->
+                assertThat(e.getExceptionCode())
+                    .isEqualTo(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE));
+
+    assertThat(reader.callCount()).isOne();
+    assertThat(gate.callCount()).isOne();
+    assertThat(jdbcTemplate.queryForList("SELECT id FROM vision_analyses", Long.class))
+        .containsExactly(first.report().analysisId());
+    var original = analyses.findById(first.report().analysisId()).orElseThrow();
+    assertThat(storage.find(original.getPhotoObjectKey())).isPresent();
+    assertThat(storage.count()).isOne();
+    assertThat(userService.quota(1).remaining()).isEqualTo(10);
   }
 
   @Test

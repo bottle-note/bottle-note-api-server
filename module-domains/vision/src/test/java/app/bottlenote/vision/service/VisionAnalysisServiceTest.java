@@ -46,6 +46,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.UnexpectedRollbackException;
 
 @Tag("unit")
 @DisplayName("[unit] [service] 라벨 사진 분석 파이프라인")
@@ -121,8 +122,81 @@ class VisionAnalysisServiceTest {
     }
 
     @Test
+    @DisplayName("사진 판정과 판독이 모두 설정되지 않으면 차감하지 않는다")
+    void 전송_없이_실패하면_예약을_복구한다() {
+      pipeline.gate.fails("NOT_CONFIGURED");
+      var result = userService.analyze(1, photo);
+      assertThat(result.result()).isInstanceOf(VisionAnalysisResult.Failed.class);
+      assertThat(result.charged()).isFalse();
+      assertThat(userService.quota(1).remaining()).isEqualTo(10);
+    }
+
+    @Test
+    @DisplayName("사진 판정만 전송하고 판독을 생략해도 한 장을 차감한다")
+    void 사진_판정에서_멈춰도_차감한다() {
+      var gated = new VisionPipeline(0.8);
+      gated.gate.judges(PhotoGateChoice.NO_BOTTLE, 0.99);
+      var result = new UserVisionService(admission, gated.service).analyze(1, photo);
+      assertThat(result.result()).isInstanceOf(VisionAnalysisResult.NotBottle.class);
+      assertThat(gated.reader.callCount()).isZero();
+      assertThat(result.charged()).isTrue();
+      assertThat(result.quota().used()).isOne();
+    }
+
+    @Test
+    @DisplayName("캐시 저장과 차감 취소가 모두 실패하면 미차감을 단정하지 않고 한도 확인 오류를 반환한다")
+    void 취소_실패시_한도_확인_오류를_반환한다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      analyze(photo);
+      pipeline.transactionManager.failCommitWith(new UnexpectedRollbackException("롤백"));
+      admission.failRefund();
+      assertThatThrownBy(() -> userService.analyze(1, photo))
+          .isInstanceOfSatisfying(
+              VisionException.class,
+              e ->
+                  assertThat(e.getExceptionCode())
+                      .isEqualTo(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE));
+      assertThat(userService.quota(1).used()).isOne();
+      assertThat(userService.quota(1).pending()).isZero();
+    }
+
+    @Test
+    @DisplayName("DB 커밋이 실패하면 모델을 전송한 요청만 차감을 유지한다")
+    void 캐시_차감_후_커밋에_실패하면_한도를_복구한다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      pipeline.transactionManager.failCommitWith(new UnexpectedRollbackException("롤백"));
+      var first = userService.analyze(1, photo);
+      var cached = userService.analyze(1, photo);
+      assertThat(first.charged()).isTrue();
+      assertThat(cached.result().report().labelCacheHit()).isTrue();
+      assertThat(cached.result()).isInstanceOf(VisionAnalysisResult.Failed.class);
+      assertThat(cached.charged()).isFalse();
+      assertThat(pipeline.storage.count()).isZero();
+      assertThat(userService.quota(1).remaining()).isEqualTo(9);
+      assertThat(userService.quota(1).pending()).isZero();
+    }
+
+    @Test
+    @DisplayName("전송 전에 Redis 차감 응답을 잃으면 모델은 호출하지 않고 이번 차감만 취소한다")
+    void 전송_전_차감_응답_유실을_복구한다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      admission.loseChargeResponse();
+      assertThatThrownBy(() -> userService.analyze(1, photo))
+          .isInstanceOfSatisfying(
+              VisionException.class,
+              e ->
+                  assertThat(e.getExceptionCode())
+                      .isEqualTo(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE));
+      assertThat(pipeline.gate.callCount()).isZero();
+      assertThat(pipeline.reader.callCount()).isZero();
+      assertThat(userService.quota(1).used()).isZero();
+      assertThat(userService.quota(1).pending()).isZero();
+    }
+
+    @Test
     @DisplayName("한도를 확정하지 못하면 병렬 판정과 판독을 둘 다 중단하고 예약을 반납한다")
     void 차감_실패시_호출하지_않는다() {
+      pipeline.reader.reads(GLENALLACHIE);
       admission.failCharge();
       assertThatThrownBy(() -> userService.analyze(1, photo))
           .isInstanceOfSatisfying(

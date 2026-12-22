@@ -33,29 +33,23 @@ public class UserVisionService {
 
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public Analysis analyze(long userId, byte[] photo) {
-    Reservation reservation;
+    try (Charge charge = reserve(userId)) {
+      var result =
+          analysisService.analyzePhoto(
+              photo, new AnalysisTrace(charge::beforeSend), charge::beforeCommit);
+      if (result instanceof VisionAnalysisResult.Failed) {
+        return new Analysis(result, charge.state == State.MODEL_SENT, null);
+      }
+      charge.state = State.COMPLETED;
+      return new Analysis(result, true, quotaAfterSuccess(userId));
+    }
+  }
+
+  private Charge reserve(long userId) {
     try {
-      reservation = admission.reserve(userId);
+      return new Charge(admission.reserve(userId));
     } catch (DataAccessException e) {
       throw unavailable(e);
-    }
-    Charge charge = new Charge(reservation);
-    try {
-      VisionAnalysisResult result =
-          analysisService.analyzePhoto(photo, new AnalysisTrace(charge::confirm));
-      if (!(result instanceof VisionAnalysisResult.Failed)) {
-        charge.confirm();
-      }
-      return new Analysis(
-          result,
-          charge.confirmed,
-          result instanceof VisionAnalysisResult.Failed ? null : quotaAfterSuccess(userId));
-    } finally {
-      try {
-        admission.release(reservation);
-      } catch (DataAccessException e) {
-        log.warn("[Vision] 사용자 분석 슬롯 반납 실패 cause={}", e.getClass().getSimpleName());
-      }
     }
   }
 
@@ -69,27 +63,65 @@ public class UserVisionService {
     }
   }
 
-  private static VisionException unavailable(DataAccessException e) {
+  private static VisionException unavailable(RuntimeException e) {
     log.warn("[Vision] 사용자 한도 확인 실패 cause={}", e.getClass().getSimpleName());
     return new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
   }
 
-  // 같은 사진의 병렬 판정과 판독은 최초 전송 직전의 확정 결과를 공유한다.
-  @RequiredArgsConstructor
-  private final class Charge {
-    private final Reservation reservation;
-    private boolean confirmed;
-    private boolean attempted;
+  private enum State {
+    RESERVED,
+    CHARGING,
+    MODEL_SENT,
+    COMPLETED
+  }
 
-    synchronized void confirm() {
-      if (confirmed) return;
-      if (attempted) throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
-      attempted = true;
+  // 병렬 판정과 판독은 최초 전송 직전의 확정 결과를 공유한다.
+  @RequiredArgsConstructor
+  private final class Charge implements AutoCloseable {
+    private final Reservation reservation;
+    private State state = State.RESERVED;
+
+    synchronized void beforeSend() {
+      if (state == State.MODEL_SENT) return;
+      confirm();
+      state = State.MODEL_SENT;
+    }
+
+    void beforeCommit() {
+      if (state != State.MODEL_SENT) confirm();
+    }
+
+    private void confirm() {
+      if (state != State.RESERVED)
+        throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+      state = State.CHARGING;
       try {
         admission.charge(reservation);
-        confirmed = true;
-      } catch (DataAccessException e) {
+      } catch (VisionException e) {
+        throw e;
+      } catch (RuntimeException e) {
+        // 차감 클라이언트의 예외도 DB 커밋 결과 불명과 구분해야 임시 사진을 정리할 수 있다.
         throw unavailable(e);
+      }
+    }
+
+    @Override
+    public void close() {
+      try {
+        // Redis 차감 응답을 잃었거나 DB 커밋이 실패해도 이 예약만 복구한다.
+        if (state == State.CHARGING) admission.refundUnsent(reservation);
+      } catch (DataAccessException e) {
+        log.error(
+            "[Vision] 미전송 분석 차감 취소 실패 userId={} cause={}",
+            reservation.userId(),
+            e.getClass().getSimpleName());
+        throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+      } finally {
+        try {
+          admission.release(reservation);
+        } catch (DataAccessException e) {
+          log.warn("[Vision] 사용자 분석 슬롯 반납 실패 cause={}", e.getClass().getSimpleName());
+        }
       }
     }
   }

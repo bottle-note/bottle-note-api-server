@@ -33,11 +33,6 @@ public class DecisionPhotoGate implements PhotoGate {
   }
 
   @Override
-  public PhotoGateVerdict judge(InputImage photo) {
-    return judge(photo, () -> {});
-  }
-
-  @Override
   public PhotoGateVerdict judge(InputImage photo, Runnable beforeSend) {
     DecisionResult result =
         decisionClient.evaluate(DecisionRequest.of(photo, QUESTION_KEY, question), beforeSend);

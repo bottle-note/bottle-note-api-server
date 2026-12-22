@@ -63,7 +63,8 @@ public class VisionAnalysisRecordService {
    * 실패해 롤백을 마쳤거나, 롤백이 확정된 경우다. 콜백을 마친 뒤 커밋 단계에서 나온 예외는 종류와 관계없이 기록이 남았을 수 있으므로 사진을 남기고 key를 로그로
    * 남긴다.
    */
-  VisionAnalysisResult record(NormalizedPhoto photo, VisionAnalysisResult result) {
+  VisionAnalysisResult record(
+      NormalizedPhoto photo, VisionAnalysisResult result, Runnable beforeCommit) {
     VisionAnalysis.VisionAnalysisBuilder draft = toDraft(photo, result);
     Optional<String> photoKey = visionPhotoStorage.store(photo);
     if (photoKey.isEmpty()) {
@@ -72,7 +73,19 @@ public class VisionAnalysisRecordService {
     VisionAnalysis analysis = draft.photoObjectKey(photoKey.get()).build();
     Optional<Long> savedId;
     try {
-      savedId = newTransaction.execute(status -> saveOrRollback(analysis, status));
+      savedId =
+          newTransaction.execute(
+              status -> {
+                var id = saveOrRollback(analysis, status);
+                if (id.isPresent() && !(result instanceof VisionAnalysisResult.Failed)) {
+                  beforeCommit.run();
+                }
+                return id;
+              });
+    } catch (VisionException failure) {
+      // 차감 실패로 저장을 롤백했으므로 임시 사진을 정리한다.
+      visionPhotoStorage.delete(photoKey.get());
+      throw failure;
     } catch (CannotCreateTransactionException | UnexpectedRollbackException e) {
       savedId = Optional.empty();
     } catch (TransactionException | DataAccessException e) {

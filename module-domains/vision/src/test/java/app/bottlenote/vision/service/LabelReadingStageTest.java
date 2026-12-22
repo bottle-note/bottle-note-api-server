@@ -60,7 +60,7 @@ class LabelReadingStageTest {
     IllegalStateException original = new IllegalStateException("판정 구현 오류");
     InMemoryLabelReadingCache cache = new InMemoryLabelReadingCache();
     PhotoGate failing =
-        photo -> {
+        (photo, beforeSend) -> {
           throw original;
         };
     LabelReadingStage stage =
@@ -76,11 +76,12 @@ class LabelReadingStageTest {
   @DisplayName("판정 기준값이 있으면 판정 결과로 분석을 멈출 수 있어 판정을 먼저 부르고 판독을 부르지 않는다")
   void 기준값이_있으면_판정을_먼저_부른다() {
     PhotoGate rejecting =
-        photo -> new PhotoGateVerdict.Judged(PhotoGateChoice.NO_BOTTLE, 0.99, ModelUsage.none());
+        (photo, beforeSend) ->
+            new PhotoGateVerdict.Judged(PhotoGateChoice.NO_BOTTLE, 0.99, ModelUsage.none());
     LabelReader reader =
         new LabelReader() {
           @Override
-          public LabelReading read(InputImage photo) {
+          public LabelReading read(InputImage photo, Runnable beforeSend) {
             throw new AssertionError("판정에서 멈춰야 하므로 판독을 부르지 않는다");
           }
 
@@ -105,7 +106,7 @@ class LabelReadingStageTest {
   @DisplayName("기록 모드에서는 기준값을 넘는 판정이 나와도 멈추지 않고 판정과 판독을 동시에 부른다")
   void 기록_모드에서는_판정으로_멈추지_않는다() {
     PhotoGate rejecting =
-        photo -> {
+        (photo, beforeSend) -> {
           arrive(bothStarted);
           return new PhotoGateVerdict.Judged(PhotoGateChoice.NO_BOTTLE, 0.99, ModelUsage.none());
         };
@@ -145,7 +146,7 @@ class LabelReadingStageTest {
   }
 
   private static PhotoGate gateAt(CyclicBarrier barrier) {
-    return photo -> {
+    return (photo, beforeSend) -> {
       arrive(barrier);
       return new PhotoGateVerdict.Judged(PhotoGateChoice.READY, 0.9, ModelUsage.none());
     };
@@ -154,7 +155,7 @@ class LabelReadingStageTest {
   private static LabelReader readerAt(CyclicBarrier barrier) {
     return new LabelReader() {
       @Override
-      public LabelReading read(InputImage photo) {
+      public LabelReading read(InputImage photo, Runnable beforeSend) {
         arrive(barrier);
         return new LabelReading.Read(LABEL, "test-model", ModelUsage.none());
       }
