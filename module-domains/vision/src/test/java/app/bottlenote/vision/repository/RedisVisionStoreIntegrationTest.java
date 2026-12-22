@@ -1,6 +1,7 @@
 package app.bottlenote.vision.repository;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import app.bottlenote.vision.config.VisionProperties;
@@ -21,6 +22,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -37,6 +39,7 @@ import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -156,6 +159,163 @@ class RedisVisionStoreIntegrationTest {
     assertThat(pod.quota(1).pending()).isOne();
     assertThat(pod.quota(1).resetsAt().toLocalTime()).isEqualTo(java.time.LocalTime.MIDNIGHT);
     pod.release(today);
+  }
+
+  @Test
+  @DisplayName("관리자가 자리를 쓰는 동안 서로 다른 사용자 요청이 경합하면 한 계정만 남은 자리를 예약한다")
+  void 관리자와_서로_다른_사용자가_동시_실행_자리를_공유한다() throws Exception {
+    var podA = admission(2, Duration.ofMinutes(1), 1);
+    var podB = admission(2, Duration.ofMinutes(1), 1);
+    var admin = (Admission.Granted) podA.admit(1L);
+
+    List<Reservation> granted =
+        concurrently(
+            List.of(() -> reserveAvailableSlot(podA, 1), () -> reserveAvailableSlot(podB, 2)));
+
+    assertThat(granted).hasSize(1);
+    var winner = granted.getFirst();
+    long otherUser = winner.userId() == 1 ? 2 : 1;
+    assertThat(podB.quota(winner.userId()).pending()).isOne();
+    assertThat(podB.quota(otherUser).remaining()).isEqualTo(10);
+    assertThat(podB.admit(2L))
+        .isEqualTo(new Admission.Rejected(VisionFailureReason.CONCURRENCY_LIMIT_EXCEEDED));
+
+    podB.release(winner);
+    podA.release(admin);
+    var other = podB.reserve(otherUser);
+    var otherAdmin = podA.admit(2L);
+    assertThat(otherAdmin).isInstanceOf(Admission.Granted.class);
+    podA.charge(other);
+    podB.release(other);
+
+    assertThat(podA.quota(winner.userId()).remaining()).isEqualTo(10);
+    assertThat(podA.quota(otherUser).used()).isOne();
+  }
+
+  @Test
+  @DisplayName("같은 예약을 두 Pod가 확정하는 중 반납하면 확정이 먼저 처리된 경우에만 한 장을 차감한다")
+  void 동시_확정과_반납은_처리_순서대로_한도에_반영된다() throws Exception {
+    var podA = admission(2, Duration.ofMinutes(1), 100);
+    var podB = admission(2, Duration.ofMinutes(1), 100);
+    var reservation = podA.reserve(1);
+    var unsent = podB.reserve(1);
+
+    List<Boolean> confirmations =
+        concurrently(
+            List.of(
+                () -> chargeIfAvailable(podA, reservation),
+                () -> chargeIfAvailable(podB, reservation),
+                () -> {
+                  podA.release(reservation);
+                  podB.release(unsent);
+                  return null;
+                }));
+
+    assertThat(confirmations).hasSize(2);
+    var quota = podB.quota(1);
+    int used = confirmations.contains(true) ? 1 : 0;
+    assertThat(quota.used()).isEqualTo(used);
+    assertThat(quota.pending()).isZero();
+    assertThat(quota.remaining()).isEqualTo(10 - used);
+    assertThatThrownBy(() -> podB.charge(unsent))
+        .isInstanceOfSatisfying(
+            VisionException.class,
+            e ->
+                assertThat(e.getExceptionCode())
+                    .isEqualTo(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE));
+
+    var retry = podB.reserve(1);
+    podA.release(reservation);
+    podA.release(unsent);
+    podB.charge(retry);
+    podB.release(retry);
+    assertThat(podA.quota(1).used()).isEqualTo(used + 1);
+  }
+
+  @Test
+  @DisplayName("짧은 사용자 임대가 만료되면 긴 관리자 임대를 유지하면서 미확정 예약만 복구한다")
+  void 공유_키가_살아_있어도_만료된_예약은_복구한다() {
+    var shortLease = admission(2, Duration.ofSeconds(1), 100);
+    var longLease = admission(2, Duration.ofSeconds(30), 100);
+    var admin = longLease.admit(1L);
+    var pending = shortLease.reserve(1);
+    assertThat(admin).isInstanceOf(Admission.Granted.class);
+    assertThat(longLease.quota(1).pending()).isOne();
+
+    shortLease.destroy();
+
+    await().atMost(Duration.ofSeconds(5)).until(() -> longLease.quota(1).pending() == 0);
+    assertThat(longLease.quota(1).remaining()).isEqualTo(10);
+    assertThat(chargeIfAvailable(longLease, pending)).isFalse();
+    var retry = longLease.reserve(2);
+    assertThat(longLease.admit(3L))
+        .isEqualTo(new Admission.Rejected(VisionFailureReason.CONCURRENCY_LIMIT_EXCEEDED));
+    longLease.release(retry);
+  }
+
+  @Test
+  @DisplayName("같은 날짜에 다시 예약하고 확정해도 사용량 키는 한국 시간 다음 자정에 만료된다")
+  void 확정과_재예약이_사용량_키의_만료_시각을_늘리지_않는다() {
+    var pod = admission(2, Duration.ofMinutes(1), 100);
+    var first = pod.reserve(1);
+    var second = pod.reserve(1);
+    pod.charge(first);
+    pod.release(first);
+    pod.release(second);
+
+    var quota = pod.quota(1);
+    var expiry =
+        redisTemplate.execute(
+            new DefaultRedisScript<>("return redis.call('PEXPIRETIME', KEYS[1])", Long.class),
+            List.of("bn:vision:{admission}:user:1"));
+
+    assertThat(expiry).isEqualTo(first.resetAtMillis()).isEqualTo(second.resetAtMillis());
+    assertThat(quota.resetsAt().toInstant().toEpochMilli()).isEqualTo(expiry);
+    assertThat(quota.resetsAt().getOffset()).isEqualTo(java.time.ZoneOffset.ofHours(9));
+    assertThat(quota.resetsAt().toLocalTime()).isEqualTo(java.time.LocalTime.MIDNIGHT);
+    assertThat(quota.used()).isOne();
+    assertThat(quota.pending()).isZero();
+  }
+
+  private static Reservation reserveAvailableSlot(RedisAnalysisAdmission pod, long userId) {
+    try {
+      return pod.reserve(userId);
+    } catch (VisionException e) {
+      assertThat(e.getExceptionCode())
+          .isEqualTo(VisionExceptionCode.ANALYSIS_CONCURRENCY_LIMIT_EXCEEDED);
+      return null;
+    }
+  }
+
+  private static boolean chargeIfAvailable(RedisAnalysisAdmission pod, Reservation reservation) {
+    try {
+      pod.charge(reservation);
+      return true;
+    } catch (VisionException e) {
+      assertThat(e.getExceptionCode()).isEqualTo(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+      return false;
+    }
+  }
+
+  private static <T> List<T> concurrently(List<Callable<T>> tasks) throws Exception {
+    var barrier = new CyclicBarrier(tasks.size());
+    try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
+      List<Future<T>> futures = new ArrayList<>();
+      for (var task : tasks) {
+        futures.add(
+            threads.submit(
+                () -> {
+                  barrier.await(5, TimeUnit.SECONDS);
+                  return task.call();
+                }));
+      }
+      List<T> results = new ArrayList<>();
+      for (var future : futures) {
+        var result = future.get(10, TimeUnit.SECONDS);
+        if (result != null) results.add(result);
+      }
+      return results;
+    }
   }
 
   @Nested
