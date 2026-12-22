@@ -16,12 +16,15 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.Ordered;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.http.server.ServletServerHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
@@ -40,15 +43,22 @@ public class UserVisionFailureResolver implements HandlerExceptionResolver, Orde
     // multipart 파싱은 컨트롤러 선택 전에 실패할 수 있다.
     String path = request.getRequestURI().substring(request.getContextPath().length());
     boolean upload = "POST".equals(request.getMethod()) && path.equals("/api/v1/vision/analyses");
-    if (!upload && !("GET".equals(request.getMethod()) && path.equals("/api/v1/vision/quota")))
-      return null;
+    boolean product =
+        handler instanceof HandlerMethod method
+            && method.getBeanType() == UserVisionController.class;
+    if (!upload && !product) return null;
     VisionExceptionCode code =
         switch (ex) {
           case VisionException failure -> (VisionExceptionCode) failure.getExceptionCode();
+          case MethodArgumentNotValidException invalid -> VisionExceptionCode.ANALYSIS_ID_INVALID;
+          case MethodArgumentTypeMismatchException invalid ->
+              VisionExceptionCode.ANALYSIS_ID_INVALID;
+          case HttpMessageNotReadableException invalid -> VisionExceptionCode.ANALYSIS_ID_INVALID;
           case MaxUploadSizeExceededException size -> VisionExceptionCode.PHOTO_TOO_LARGE;
           case MultipartException multipart -> VisionExceptionCode.PHOTO_REQUIRED;
           case MissingServletRequestPartException missing -> VisionExceptionCode.PHOTO_REQUIRED;
-          case HttpMediaTypeNotSupportedException type -> VisionExceptionCode.PHOTO_REQUIRED;
+          case HttpMediaTypeNotSupportedException type ->
+              upload ? VisionExceptionCode.PHOTO_REQUIRED : null;
           default -> null;
         };
     ResponseEntity<GlobalResponse> entity;
@@ -59,8 +69,7 @@ public class UserVisionFailureResolver implements HandlerExceptionResolver, Orde
               !upload || code == VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE
                   ? null
                   : Boolean.FALSE);
-    } else if (handler instanceof HandlerMethod method
-        && method.getBeanType() == UserVisionController.class
+    } else if (product
         && !(ex instanceof AbstractCustomException)
         && !(ex instanceof ErrorResponse)) {
       // 예기치 않은 실패에는 내부 예외 원문과 확인하지 못한 차감 여부를 싣지 않는다.

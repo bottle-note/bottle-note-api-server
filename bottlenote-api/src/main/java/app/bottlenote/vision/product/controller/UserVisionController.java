@@ -9,17 +9,25 @@ import app.bottlenote.vision.domain.VisionAnalysisResult;
 import app.bottlenote.vision.exception.VisionException;
 import app.bottlenote.vision.exception.VisionExceptionCode;
 import app.bottlenote.vision.product.controller.docs.UserVisionApiDocs;
+import app.bottlenote.vision.product.dto.request.UserVisionRegistrationRequest;
 import app.bottlenote.vision.product.dto.response.UserVisionAnalysisResponse;
+import app.bottlenote.vision.product.dto.response.UserVisionRegistrationResponse;
 import app.bottlenote.vision.product.dto.response.VisionQuotaResponse;
+import app.bottlenote.vision.product.service.UserVisionResultService;
 import app.bottlenote.vision.service.UserVisionService;
+import app.bottlenote.vision.service.VisionRegistrationService;
 import io.swagger.v3.oas.annotations.Parameter;
+import jakarta.validation.Valid;
 import java.io.IOException;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
@@ -33,6 +41,27 @@ import org.springframework.web.multipart.MultipartHttpServletRequest;
 @UserVisionApiDocs.ApiTag
 public class UserVisionController {
   private final UserVisionService service;
+  private final UserVisionResultService results;
+  private final VisionRegistrationService registrations;
+
+  @GetMapping("/analyses/{analysisId}")
+  @UserVisionApiDocs.Detail
+  public ResponseEntity<GlobalResponse> getVisionAnalysis(
+      @Parameter(description = "본인 분석 기록 ID", example = "123") @PathVariable long analysisId) {
+    var result = results.getDetail(userId(), analysisId);
+    return ResponseEntity.ok()
+        .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+        .body(GlobalResponse.ok(result).getBody());
+  }
+
+  @PostMapping("/registration-requests")
+  @UserVisionApiDocs.Register
+  public ResponseEntity<GlobalResponse> createVisionRegistration(
+      @Valid @RequestBody UserVisionRegistrationRequest request) {
+    long registrationId = registrations.requestForUser(userId(), request.analysisId());
+    return GlobalResponse.ok(
+        new UserVisionRegistrationResponse(registrationId, request.analysisId()));
+  }
 
   @GetMapping("/quota")
   @UserVisionApiDocs.Quota
@@ -56,7 +85,7 @@ public class UserVisionController {
       return UserVisionErrors.response(
           VisionExceptionCode.from(failed.reason()), analysis.charged());
     }
-    return GlobalResponse.ok(UserVisionAnalysisResponse.from(analysis.result()));
+    return GlobalResponse.ok(UserVisionAnalysisResponse.from(analysis.result(), analysis.quota()));
   }
 
   private long userId() {

@@ -44,11 +44,58 @@ class UserVisionOpenApiContractIntegrationTest extends OpenApiSpecTestSupport {
     assertThat(request.at("/required/0").asText()).isEqualTo("photo");
     String data = "/responses/200/content/application~1json/schema/properties/data";
     assertThat(propertyNamesOf(resolve(spec, post.at(data))))
-        .containsExactlyInAnyOrder("analysisId", "outcome", "alcohol", "candidates");
+        .containsExactlyInAnyOrder(
+            "analysisId",
+            "outcome",
+            "alcohol",
+            "candidates",
+            "label",
+            "registrationAvailable",
+            "registrationRequested",
+            "quota",
+            "photoUrl");
     assertThat(propertyNamesOf(resolve(spec, get.at(data))))
         .containsExactlyInAnyOrder("limit", "used", "pending", "remaining", "resetsAt");
     assertThat(post.path("description").asText())
         .contains("errors[0].code", "meta.charged", "NO_MATCH", "UNREADABLE", "NOT_BOTTLE", "재전송");
+  }
+
+  @Test
+  @DisplayName("본인 상세와 등록 요청은 인증, 입력 오류, 비공개 기록 및 재시도 계약을 제공한다")
+  void 상세와_요청을_문서화한다() {
+    var spec = fetchSpec();
+    var detail = spec.at("/paths/~1api~1v1~1vision~1analyses~1{analysisId}/get");
+    var register = spec.at("/paths/~1api~1v1~1vision~1registration-requests/post");
+    for (var op : List.of(detail, register)) {
+      assertThat(op.at("/security/0").has("bearerAuth")).isTrue();
+      assertVisionExample(op, VisionExceptionCode.ANALYSIS_NOT_FOUND, null);
+      assertVisionExample(op, VisionExceptionCode.ANALYSIS_ID_INVALID, null);
+      assertThat(op.at("/responses/401").isMissingNode()).isFalse();
+      assertThat(op.at("/responses/403").isMissingNode()).isFalse();
+    }
+    assertVisionExample(register, VisionExceptionCode.REGISTRATION_NOT_ALLOWED, null);
+    assertEnvelope(
+        exampleBody(register, 415, "UNSUPPORTED_CONTENT_TYPE"), 415, "UNSUPPORTED_CONTENT_TYPE");
+    var schemas = spec.at("/components/schemas");
+    for (String field : List.of("label", "alcohol")) {
+      var choices = schemas.at("/UserVisionAnalysisResponse/properties/" + field + "/anyOf");
+      assertThat(choices.at("/0/$ref").asText()).startsWith("#/components/schemas/Vision");
+      assertThat(choices.at("/1/type").asText()).isEqualTo("null");
+    }
+    for (String field :
+        List.of(
+            "VisionLabel/properties/age",
+            "VisionAlcohol/properties/imageUrl",
+            "VisionAlcohol/properties/age")) {
+      assertThat(schemas.at("/" + field + "/type")).anyMatch(node -> "null".equals(node.asText()));
+    }
+    String data = "/responses/200/content/application~1json/schema/properties/data";
+    assertThat(propertyNamesOf(resolve(spec, register.at(data))))
+        .containsExactlyInAnyOrder("registrationId", "analysisId");
+    assertThat(propertyNamesOf(resolve(spec, detail.at(data))))
+        .contains("photoUrl", "registrationRequested", "registrationAvailable");
+    assertThat(register.path("description").asText()).contains("CANDIDATES", "NO_MATCH", "재시도");
+    assertThat(detail.path("description").asText()).contains("5분", "차감");
   }
 
   @Test

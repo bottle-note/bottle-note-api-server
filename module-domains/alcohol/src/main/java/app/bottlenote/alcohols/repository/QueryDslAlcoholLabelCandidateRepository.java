@@ -42,7 +42,8 @@ public class QueryDslAlcoholLabelCandidateRepository implements AlcoholLabelCand
                 alcohol.korName,
                 alcohol.engName,
                 alcohol.age,
-                alcohol.cask))
+                alcohol.cask,
+                alcohol.imageUrl))
         .from(alcohol)
         .where(where)
         .orderBy(alcohol.id.asc())

@@ -102,7 +102,7 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
   }
 
   @Test
-  @DisplayName("후보에는 ID, 한글명, 영문명, 숙성 연수, 캐스크를 저장된 값 그대로 담는다")
+  @DisplayName("후보에는 ID, 한글명, 영문명, 숙성 연수, 캐스크와 이미지를 저장된 값 그대로 담는다")
   void 후보_요약을_저장된_값으로_돌려준다() {
     List<AlcoholLabelCandidateItem> result =
         facade.findLabelCandidates(new AlcoholLabelSearchInfo(List.of("Glenfiddich 12"), 12));
@@ -114,7 +114,8 @@ class AlcoholLabelCandidateIntegrationTest extends IntegrationTestSupport {
                 "글렌피딕 12년",
                 "Glenfiddich 12 Year Old",
                 "12",
-                "American Oak"));
+                "American Oak",
+                glenfiddich12.getImageUrl()));
   }
 
   private List<Long> ids(AlcoholLabelSearchInfo query) {

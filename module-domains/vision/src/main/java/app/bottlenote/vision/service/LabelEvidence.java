@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /** 라벨 판독 결과에서 검색어와 식별자(숙성 연수, 배치, 캐스크, 빈티지)를 뽑는다. 파일럿의 규칙을 그대로 옮겼다. */
-final class LabelEvidence {
+public final class LabelEvidence {
   private static final Pattern AGE =
       Pattern.compile(
           "(?<![\\d.])(\\d{1,2})[\\s-]*(?:년(?:산)?|yo|years?(?:[\\s-]+old)?)(?![\\p{L}\\p{N}])");
@@ -154,6 +154,10 @@ final class LabelEvidence {
           Map.entry("모스카텔", "moscatel"));
 
   private LabelEvidence() {}
+
+  public static Integer ageYears(BottleLabel label) {
+    return search(label).ageYears();
+  }
 
   static LabelSearch search(BottleLabel label) {
     String name = joinNames(label.englishName(), label.koreanName());

@@ -5,6 +5,8 @@ import app.bottlenote.vision.domain.LlmCall;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionPage;
+import app.bottlenote.vision.domain.VisionRegistrationRepository;
+import app.bottlenote.vision.dto.response.UserVisionDetailItem;
 import app.bottlenote.vision.dto.response.VisionAnalysisDetailItem;
 import app.bottlenote.vision.dto.response.VisionAnalysisSummaryItem;
 import app.bottlenote.vision.exception.VisionException;
@@ -19,6 +21,27 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class VisionAnalysisQueryService {
   private final VisionAnalysisRepository visionAnalysisRepository;
+  private final VisionRegistrationRepository registrations;
+
+  @Transactional(readOnly = true)
+  public UserVisionDetailItem getUserDetail(long userId, long analysisId) {
+    var row =
+        visionAnalysisRepository
+            .findById(analysisId)
+            .filter(a -> a.belongsToUser(userId) && a.getOutcome() != VisionOutcome.FAILED)
+            .orElseThrow(() -> new VisionException(VisionExceptionCode.ANALYSIS_NOT_FOUND));
+    boolean requested =
+        row.getOutcome().allowsRegistrationRequest()
+            && registrations.findByAnalysisId(analysisId).isPresent();
+    return new UserVisionDetailItem(
+        row.getId(),
+        row.getOutcome(),
+        row.getPhotoObjectKey(),
+        row.getLabel(),
+        row.getMatchedAlcoholId(),
+        row.getCandidateAlcoholIds(),
+        requested);
+  }
 
   @Transactional(readOnly = true)
   public VisionPage<VisionAnalysisSummaryItem> search(

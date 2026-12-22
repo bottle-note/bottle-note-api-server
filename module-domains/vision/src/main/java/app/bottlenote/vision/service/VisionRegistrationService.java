@@ -1,5 +1,6 @@
 package app.bottlenote.vision.service;
 
+import app.bottlenote.vision.constant.VisionOutcome;
 import app.bottlenote.vision.domain.VisionAnalysis;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionRegistration;
@@ -33,6 +34,20 @@ public class VisionRegistrationService {
         .findByIdForUpdate(analysisId)
         .map(this::findOrCreate)
         .orElseGet(() -> findExisting(analysisId));
+  }
+
+  // 삭제된 분석은 관리자용 재조회 경로로 우회하지 않는다.
+  @Transactional(isolation = Isolation.READ_COMMITTED)
+  public Long requestForUser(long userId, long analysisId) {
+    var analysis =
+        visionAnalysisRepository
+            .findByIdForUpdate(analysisId)
+            .filter(row -> row.belongsToUser(userId) && row.getOutcome() != VisionOutcome.FAILED)
+            .orElseThrow(() -> new VisionException(VisionExceptionCode.ANALYSIS_NOT_FOUND));
+    if (!analysis.getOutcome().allowsRegistrationRequest()) {
+      throw new VisionException(VisionExceptionCode.REGISTRATION_NOT_ALLOWED);
+    }
+    return findOrCreate(analysis).id();
   }
 
   private VisionRegistrationItem findOrCreate(VisionAnalysis analysis) {

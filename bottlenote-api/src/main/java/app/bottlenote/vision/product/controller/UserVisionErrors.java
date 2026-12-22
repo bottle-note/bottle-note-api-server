@@ -18,6 +18,8 @@ public final class UserVisionErrors {
 
   public static String message(VisionExceptionCode code) {
     return switch (code) {
+      case ANALYSIS_NOT_FOUND -> "분석 결과를 찾을 수 없어요. 다시 스캔해 주세요.";
+      case REGISTRATION_NOT_ALLOWED -> "이 분석 결과로는 위스키 추가를 요청할 수 없어요.";
       case PHOTO_REQUIRED -> "분석할 사진을 선택해 주세요.";
       case PHOTO_SINGLE_REQUIRED -> "사진은 한 번에 한 장만 선택해 주세요.";
       case PHOTO_TOO_LARGE -> "사진 용량을 4MB 이하로 줄여 주세요.";

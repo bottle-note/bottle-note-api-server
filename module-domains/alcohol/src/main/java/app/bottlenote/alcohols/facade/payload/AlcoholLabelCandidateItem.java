@@ -7,4 +7,9 @@ package app.bottlenote.alcohols.facade.payload;
  * @param cask 캐스크 원문. 없을 수 있다
  */
 public record AlcoholLabelCandidateItem(
-    Long alcoholId, String korName, String engName, String age, String cask) {}
+    Long alcoholId, String korName, String engName, String age, String cask, String imageUrl) {
+  public AlcoholLabelCandidateItem(
+      Long alcoholId, String korName, String engName, String age, String cask) {
+    this(alcoholId, korName, engName, age, cask, null);
+  }
+}
