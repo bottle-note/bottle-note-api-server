@@ -80,7 +80,7 @@ public class AdminJwtAuthenticationFilter extends OncePerRequestFilter {
         return;
       }
 
-      if (!JwtTokenValidator.validateToken(token)) {
+      if (!JwtTokenValidator.validateAccessToken(token)) {
         log.warn("유효하지 않은 Admin 토큰입니다.");
         request.setAttribute("exception", new MalformedJwtException("토큰이 유효하지 않습니다."));
         filterChain.doFilter(request, response);

@@ -147,12 +147,12 @@ class AdminApiHttpBoundaryIntegrationTest extends AdminApiIntegrationTestSupport
   }
 
   @Test
-  @DisplayName("admin 토큰으로 product API를 호출할 때 기존 product 동작(인증 필수는 500, 공개는 200)을 유지한다")
-  void admin_토큰_product_요청은_기존_동작() throws Exception {
+  @DisplayName("admin 토큰으로 product API를 호출할 때 인증 필수는 401, 공개는 200으로 응답한다")
+  void admin_토큰_product_요청은_인증_필수만_거부한다() throws Exception {
     String token = adminToken();
 
-    // admin 이메일이 users에 없으면 product JWT 필터에서 예외가 나 서버 오류로 끝나는 기존 동작이다
-    assertThat(get("/api/v1/business-support", token).statusCode()).isEqualTo(500);
+    // admin 이메일이 users에 없으면 product JWT 필터가 인증 실패로 처리한다
+    assertThat(get("/api/v1/business-support", token).statusCode()).isEqualTo(401);
     assertThat(get("/api/v1/alcohols/categories", token).statusCode()).isEqualTo(200);
   }
 

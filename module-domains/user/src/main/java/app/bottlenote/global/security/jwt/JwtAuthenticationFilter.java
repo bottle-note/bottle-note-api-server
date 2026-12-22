@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.NonNull;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -58,7 +59,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
       if (MaliciousPathPattern.matches(request)) {
         authentication = jwtAuthenticationManager.getAnonymousAuthentication();
       } else if (token != null && !token.isBlank()) {
-        if (!JwtTokenValidator.validateToken(token)) {
+        if (!JwtTokenValidator.validateAccessToken(token)) {
           log.info("MalformedJwtException : 토큰이 유효하지 않습니다.");
           request.setAttribute("exception", new MalformedJwtException("토큰이 유효하지 않습니다."));
           filterChain.doFilter(request, response);
@@ -86,6 +87,9 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
       request.setAttribute("exception", e);
     } catch (CustomJwtException e) {
       log.warn("JWT 토큰이 존재하지 않습니다. {} ", e.getMessage());
+      request.setAttribute("exception", e);
+    } catch (UsernameNotFoundException e) {
+      log.warn("토큰의 사용자를 인증할 수 없습니다. {} ", e.getMessage());
       request.setAttribute("exception", e);
     }
     filterChain.doFilter(request, response);
