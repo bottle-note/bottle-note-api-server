@@ -274,6 +274,42 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
     }
 
     @Test
+    @DisplayName("본인 등록용 조회가 분석 행을 잠그면 삭제는 잠금을 반납할 때까지 기다린다")
+    void 본인_등록_조회가_삭제와_같은_행을_잠근다() throws Exception {
+      Long id = noMatchAnalysis();
+      jdbcTemplate.update(
+          "UPDATE vision_analyses SET create_principal_type = 'USER', create_principal_id = 42 WHERE id = ?",
+          id);
+      assertThat(analyses.findUserDetail(42, id).orElseThrow().requested()).isFalse();
+      var locked = new CountDownLatch(1);
+      var proceed = new CountDownLatch(1);
+      var registering =
+          CompletableFuture.runAsync(
+              () ->
+                  transaction.executeWithoutResult(
+                      status -> {
+                        var row =
+                            analyses.findUserRegistrationSourceForUpdate(42, id).orElseThrow();
+                        assertThat(row.label()).isEqualTo(LABEL);
+                        locked.countDown();
+                        awaitLatch(proceed);
+                        registrationService.requestForUser(42, id);
+                      }));
+      awaitLatch(locked);
+      var deleting = CompletableFuture.runAsync(() -> recordService.delete(id));
+      try {
+        awaitLockWait();
+      } finally {
+        proceed.countDown();
+      }
+      registering.get(10, TimeUnit.SECONDS);
+      deleting.get(10, TimeUnit.SECONDS);
+      assertThat(registrations.findByAnalysisId(id)).isPresent();
+      assertThat(analyses.findUserDetail(42, id)).isEmpty();
+      assertThat(storage.count()).isOne();
+    }
+
+    @Test
     @DisplayName("등록 요청이 분석 행을 잠근 동안 삭제는 기다렸다가 요청을 보고 사진을 남긴다")
     void 요청_중인_분석의_삭제는_기다렸다가_사진을_남긴다() throws Exception {
       Long analysisId = noMatchAnalysis();

@@ -13,6 +13,7 @@ import app.bottlenote.vision.domain.UserAnalysisAdmission;
 import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionRegistrationRepository;
 import app.bottlenote.vision.fixture.InMemoryVisionPhotoStorage;
+import app.bottlenote.vision.service.VisionRegistrationService;
 import app.external.decision.dto.response.DecisionFailureType;
 import app.external.decision.dto.response.DecisionResult;
 import app.external.decision.fixture.FakeDecisionClient;
@@ -25,6 +26,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.ArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
@@ -63,6 +65,7 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
       """;
   @Autowired AlcoholTestFactory alcohols;
   @Autowired VisionRegistrationRepository registrations;
+  @Autowired VisionRegistrationService registrationService;
   @Autowired JdbcTemplate jdbc;
   @Autowired S3Client minio;
   private static final String QUOTA = "/api/v1/vision/quota";
@@ -436,6 +439,32 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
     assertThat(data.path("registrationAvailable").asBoolean(true)).isFalse();
     assertThat(reader.callCount()).isOne();
     assertThat(decision.requests()).hasSize(1);
+    assertThat(remaining()).isEqualTo(9);
+  }
+
+  @Test
+  @DisplayName("관리자와 사용자가 같은 분석을 동시에 접수하면 같은 요청 ID를 받는다")
+  void 관리자와_사용자의_동시_접수도_멱등하다() throws Exception {
+    long id = noMatch();
+    long userId = getTokenUserId();
+    var start = new CyclicBarrier(2);
+    try (var pool = Executors.newFixedThreadPool(2)) {
+      var admin =
+          pool.submit(
+              () -> {
+                start.await(10, TimeUnit.SECONDS);
+                return registrationService.request(id).id();
+              });
+      var user =
+          pool.submit(
+              () -> {
+                start.await(10, TimeUnit.SECONDS);
+                return registrationService.requestForUser(userId, id);
+              });
+      var storedId = admin.get(15, TimeUnit.SECONDS);
+      assertThat(user.get(15, TimeUnit.SECONDS)).isEqualTo(storedId);
+      assertThat(registrations.findByAnalysisId(id).orElseThrow().getId()).isEqualTo(storedId);
+    }
     assertThat(remaining()).isEqualTo(9);
   }
 
