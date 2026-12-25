@@ -14,6 +14,7 @@ import app.bottlenote.alcohols.dto.request.AdminAlcoholBulkRowRequest;
 import app.bottlenote.alcohols.dto.response.AdminAlcoholBulkIssueItem;
 import app.bottlenote.alcohols.dto.response.AdminAlcoholBulkRowItem;
 import app.bottlenote.alcohols.dto.response.AlcoholBulkReferenceItem;
+import app.bottlenote.alcohols.event.payload.AlcoholLabelCatalogChangedEvent;
 import app.bottlenote.alcohols.exception.AlcoholException;
 import app.bottlenote.alcohols.fixture.InMemoryAlcoholQueryRepository;
 import app.bottlenote.alcohols.fixture.InMemoryAlcoholsTastingTagsRepository;
@@ -83,7 +84,7 @@ class DefaultAdminAlcoholBulkServiceTest {
     assertThat(saved.getCask()).isNull();
     assertThat(saved.getDescription()).isNull();
     assertThat(saved.getImageUrl()).isNull();
-    assertThat(events).isEmpty();
+    assertThat(events).containsExactly(new AlcoholLabelCatalogChangedEvent());
   }
 
   @Test
@@ -101,7 +102,8 @@ class DefaultAdminAlcoholBulkServiceTest {
     assertThat(events)
         .containsExactly(
             ImageResourceActivatedEvent.of(
-                "alcohols/new.png", response.rows().getFirst().alcoholId(), "ALCOHOL"));
+                "alcohols/new.png", response.rows().getFirst().alcoholId(), "ALCOHOL"),
+            new AlcoholLabelCatalogChangedEvent());
   }
 
   @Test
