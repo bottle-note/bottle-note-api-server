@@ -116,7 +116,7 @@ public final class VisitorTelemetryFilter extends OncePerRequestFilter {
         existingVisitorId.orElseGet(
             () -> identityResolver.resolve(clientIp, request.getHeader(HttpHeaders.USER_AGENT)));
     var responseWrapper =
-        new VisitorResponse(response, existingVisitorId.isEmpty() ? visitorId : null);
+        new VisitorResponseWrapper(response, existingVisitorId.isEmpty() ? visitorId : null);
     String hashedVisitorId = digest(visitorId);
     ClientInfo clientInfo = parseClientInfo(request.getHeader(HttpHeaders.USER_AGENT));
     request.setAttribute(VISITOR_ID_ATTRIBUTE, hashedVisitorId);
@@ -166,10 +166,10 @@ public final class VisitorTelemetryFilter extends OncePerRequestFilter {
   }
 
   // SSE는 필터 종료 후에도 쓰므로 첫 이벤트 전에 쿠키를 발급하고 버퍼를 우회한다.
-  private final class VisitorResponse extends ContentCachingResponseWrapper {
+  private final class VisitorResponseWrapper extends ContentCachingResponseWrapper {
     private String newVisitorId;
 
-    VisitorResponse(HttpServletResponse response, String newVisitorId) {
+    VisitorResponseWrapper(HttpServletResponse response, String newVisitorId) {
       super(response);
       this.newVisitorId = newVisitorId;
     }
