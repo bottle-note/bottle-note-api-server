@@ -8,17 +8,18 @@ import app.bottlenote.alcohols.domain.Alcohol;
 import app.bottlenote.alcohols.domain.Distillery;
 import app.bottlenote.alcohols.domain.Region;
 import app.bottlenote.alcohols.dto.request.AdminAlcoholUpsertRequest;
+import app.bottlenote.alcohols.event.payload.AlcoholLabelCatalogChangedEvent;
 import app.bottlenote.alcohols.fixture.InMemoryAlcoholQueryRepository;
 import app.bottlenote.alcohols.fixture.InMemoryAlcoholsTastingTagsRepository;
 import app.bottlenote.alcohols.fixture.InMemoryDistilleryRepository;
 import app.bottlenote.alcohols.fixture.InMemoryRegionRepository;
 import app.bottlenote.alcohols.fixture.InMemoryTastingTagRepository;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.context.ApplicationEventPublisher;
 
 @Tag("unit")
 @DisplayName("AdminAlcoholCommandService imageUrl optional 단위 테스트")
@@ -28,6 +29,7 @@ class AdminAlcoholCommandServiceImageUrlTest {
   private InMemoryRegionRepository regionRepository;
   private InMemoryDistilleryRepository distilleryRepository;
   private AdminAlcoholCommandService service;
+  private final List<Object> events = new ArrayList<>();
 
   private Region region;
   private Distillery distillery;
@@ -45,7 +47,7 @@ class AdminAlcoholCommandServiceImageUrlTest {
             List.of(),
             new InMemoryAlcoholsTastingTagsRepository(),
             new InMemoryTastingTagRepository(),
-            event -> {});
+            events::add);
 
     region =
         regionRepository.save(
@@ -80,22 +82,12 @@ class AdminAlcoholCommandServiceImageUrlTest {
 
     Alcohol saved = alcoholQueryRepository.findById(result.targetId()).orElseThrow();
     assertThat(saved.getImageUrl()).isNull();
+    assertThat(events).containsExactly(new AlcoholLabelCatalogChangedEvent());
   }
 
   @Test
   @DisplayName("수정 시 imageUrl 누락이면 기존 이미지를 유지한다")
   void update_whenImageUrlMissing_keepsExistingImage() {
-    RecordingEventPublisher events = new RecordingEventPublisher();
-    service =
-        new AdminAlcoholCommandService(
-            alcoholQueryRepository,
-            regionRepository,
-            distilleryRepository,
-            List.of(),
-            new InMemoryAlcoholsTastingTagsRepository(),
-            new InMemoryTastingTagRepository(),
-            events);
-
     Alcohol existing =
         alcoholQueryRepository.save(
             Alcohol.builder()
@@ -138,19 +130,6 @@ class AdminAlcoholCommandServiceImageUrlTest {
     Alcohol updated = alcoholQueryRepository.findById(existing.getId()).orElseThrow();
     assertThat(updated.getImageUrl()).isEqualTo("https://cdn.example.com/keep.jpg");
     assertThat(updated.getKorName()).isEqualTo("수정됨");
-    assertThat(events.events()).isEmpty();
-  }
-
-  private static final class RecordingEventPublisher implements ApplicationEventPublisher {
-    private final java.util.List<Object> events = new java.util.ArrayList<>();
-
-    @Override
-    public void publishEvent(Object event) {
-      events.add(event);
-    }
-
-    java.util.List<Object> events() {
-      return events;
-    }
+    assertThat(events).containsExactly(new AlcoholLabelCatalogChangedEvent());
   }
 }
