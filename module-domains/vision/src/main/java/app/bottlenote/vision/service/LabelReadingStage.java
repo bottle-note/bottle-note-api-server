@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 /**
@@ -40,6 +41,7 @@ class LabelReadingStage {
           Thread.ofVirtual().name("vision-photo-gate-", 0).factory());
 
   private final LabelReadingCache labelReadingCache;
+  private final LabelReadingCache streamCache;
   private final PhotoGate photoGate;
   private final LabelReader labelReader;
   private final VisionProperties properties;
@@ -50,8 +52,9 @@ class LabelReadingStage {
       LabelReadingCache labelReadingCache,
       PhotoGate photoGate,
       LabelReader labelReader,
-      VisionProperties properties) {
-    this(labelReadingCache, photoGate, labelReader, properties, PHOTO_GATE_THREADS);
+      VisionProperties properties,
+      @Qualifier("streamLabelReadingCache") LabelReadingCache streamCache) {
+    this(labelReadingCache, photoGate, labelReader, properties, PHOTO_GATE_THREADS, streamCache);
   }
 
   LabelReadingStage(
@@ -60,6 +63,23 @@ class LabelReadingStage {
       LabelReader labelReader,
       VisionProperties properties,
       Executor photoGateExecutor) {
+    this(
+        labelReadingCache,
+        photoGate,
+        labelReader,
+        properties,
+        photoGateExecutor,
+        labelReadingCache);
+  }
+
+  private LabelReadingStage(
+      LabelReadingCache labelReadingCache,
+      PhotoGate photoGate,
+      LabelReader labelReader,
+      VisionProperties properties,
+      Executor photoGateExecutor,
+      LabelReadingCache streamCache) {
+    this.streamCache = new BestEffortLabelReadingCache(streamCache);
     this.labelReadingCache = labelReadingCache;
     this.photoGate = photoGate;
     this.labelReader = labelReader;
@@ -81,12 +101,14 @@ class LabelReadingStage {
     Optional<LabelReading.Read> cached =
         trace.run(
             VisionStage.LABEL_CACHE,
-            () -> labelReadingCache.find(key),
+            () -> cache(trace).find(key),
             found -> found.isPresent() ? StageOutcome.HIT : StageOutcome.MISS);
     if (cached.isPresent()) {
       trace.labelRead(cached.get(), true);
       return new Result.Read(cached.get());
     }
+    // 스트림은 라벨 판독 결과의 bottle과 labelLegible로 사진을 판정한다.
+    if (trace.session().streaming()) return readLabel(photo, key, trace);
     if (!properties.photoGate().gating()) {
       return readWithGateAlongside(photo, key, trace);
     }
@@ -95,6 +117,10 @@ class LabelReadingStage {
       return new Result.Stopped(stop.get());
     }
     return readLabel(photo, key, trace);
+  }
+
+  private LabelReadingCache cache(AnalysisTrace trace) {
+    return trace.session().streaming() ? streamCache : labelReadingCache;
   }
 
   private Optional<VisionOutcome> judge(NormalizedPhoto photo, AnalysisTrace trace) {
@@ -244,7 +270,7 @@ class LabelReadingStage {
         yield new Result.Failed(failed);
       }
       case LabelReading.Read read -> {
-        labelReadingCache.save(key, read);
+        cache(trace).save(key, read);
         trace.labelRead(read, false);
         yield new Result.Read(read);
       }

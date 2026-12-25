@@ -35,6 +35,11 @@ public class FakeUserAnalysisAdmission implements UserAnalysisAdmission {
   }
 
   @Override
+  public boolean active(Reservation reservation) {
+    return !failQuota && used.contains(reservation);
+  }
+
+  @Override
   public void refundUnsent(Reservation reservation) {
     if (failRefund) throw new DataAccessResourceFailureException("복구 실패");
     used.remove(reservation);

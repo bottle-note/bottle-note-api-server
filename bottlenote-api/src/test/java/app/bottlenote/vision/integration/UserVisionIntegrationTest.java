@@ -360,6 +360,7 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
           assertThat(lines.next()).isEqualTo("event:completed");
           var result = mapper.readTree(lines.next().substring(5));
           assertThat(result.path("outcome").asText()).isEqualTo("NO_MATCH");
+          assertThat(decision.requests()).isEmpty();
           assertThat(result.at("/quota/remaining").asInt()).isEqualTo(9);
           detail(result.path("analysisId").asLong(), bearer).assertThat().hasStatusOk();
           assertThat(lines.hasNext()).isFalse();
@@ -464,6 +465,7 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
       var result = mapper.readTree(response.body().split("event:completed\\ndata:")[1]);
       var candidates = result.get("candidates");
       assertThat(candidates).hasSize(2);
+      assertThat(decision.requests()).hasSize(1);
       assertThat(candidates.at("/0/decisionScore").doubleValue()).isEqualTo(0.75);
       assertThat(candidates.at("/1/decisionScore").doubleValue()).isEqualTo(0.15);
       long id = result.get("analysisId").asLong();

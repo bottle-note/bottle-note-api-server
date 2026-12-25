@@ -6,7 +6,10 @@ import app.bottlenote.vision.constant.VisionStage;
 import app.bottlenote.vision.domain.CandidateAlcohol;
 import app.bottlenote.vision.domain.CandidatePick;
 import app.bottlenote.vision.domain.CandidatePicker;
+import app.bottlenote.vision.domain.ModelUsage;
 import app.bottlenote.vision.domain.NormalizedPhoto;
+import app.bottlenote.vision.exception.VisionException;
+import app.bottlenote.vision.exception.VisionExceptionCode;
 import java.util.Comparator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -24,6 +27,20 @@ class CandidatePickStage {
   private final CandidatePicker candidatePicker;
   private final VisionProperties properties;
 
+  private CandidatePick pick(
+      NormalizedPhoto photo, List<CandidateAlcohol> candidates, AnalysisTrace trace) {
+    try {
+      return trace
+          .session()
+          .callModel(() -> candidatePicker.pick(photo, candidates, trace.beforeSend()));
+    } catch (VisionException e) {
+      // 이미 전송한 라벨 판독은 유지하고, 한도를 재확인하지 못한 추가 모델 호출만 생략한다.
+      if (e.getExceptionCode() != VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE
+          || !Boolean.TRUE.equals(trace.session().charged())) throw e;
+      return new CandidatePick.Unavailable("QUOTA_UNAVAILABLE", ModelUsage.none());
+    }
+  }
+
   List<CandidateAlcohol> reorder(
       NormalizedPhoto photo, List<CandidateAlcohol> candidates, AnalysisTrace trace) {
     if (!properties.candidatePick().enabled()
@@ -34,10 +51,7 @@ class CandidatePickStage {
     CandidatePick pick =
         trace.run(
             VisionStage.CANDIDATE_PICK,
-            () ->
-                trace
-                    .session()
-                    .callModel(() -> candidatePicker.pick(photo, candidates, trace.beforeSend())),
+            () -> pick(photo, candidates, trace),
             result ->
                 result instanceof CandidatePick.Picked
                     ? StageOutcome.COMPLETED
