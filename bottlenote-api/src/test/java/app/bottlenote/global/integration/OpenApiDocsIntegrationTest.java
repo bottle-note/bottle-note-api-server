@@ -26,6 +26,8 @@ class OpenApiDocsIntegrationTest extends OpenApiSpecTestSupport {
           "POST /api/v2/auth/kakao",
           "POST /api/v2/auth/agent");
 
+  private static final String VISION_STREAM = "POST /api/v1/vision/analyses/stream";
+
   private static final List<String> ENVELOPE_FIELDS =
       List.of("success", "code", "data", "errors", "meta");
 
@@ -69,7 +71,10 @@ class OpenApiDocsIntegrationTest extends OpenApiSpecTestSupport {
   @DisplayName("공통 형식을 쓰는 엔드포인트의 성공 응답은 공통 필드를 갖는다")
   void 공통_형식을_쓰는_응답은_공통_필드를_갖는다() {
     var envelopeOperations =
-        operationsOf(fetchSpec()).stream().filter(operation -> !isBare(operation)).toList();
+        operationsOf(fetchSpec()).stream()
+            .filter(operation -> !isBare(operation))
+            .filter(operation -> !VISION_STREAM.equals(operation.endpoint()))
+            .toList();
 
     assertThat(envelopeOperations).isNotEmpty();
     assertThat(envelopeOperations)
@@ -78,6 +83,20 @@ class OpenApiDocsIntegrationTest extends OpenApiSpecTestSupport {
                 assertThat(propertyNamesOf(operation.successSchema()))
                     .withFailMessage("%s 의 성공 응답이 공통 형식이 아닙니다", operation)
                     .containsExactlyInAnyOrderElementsOf(ENVELOPE_FIELDS));
+  }
+
+  @Test
+  @DisplayName("라벨 분석 스트림은 성공 응답을 SSE로만 문서화한다")
+  void 라벨_분석_스트림은_SSE만_반환한다() {
+    assertThat(operationsOf(fetchSpec()))
+        .filteredOn(operation -> VISION_STREAM.equals(operation.endpoint()))
+        .singleElement()
+        .satisfies(
+            operation -> {
+              assertThat(childNamesOf(operation.definition().at("/responses/200/content")))
+                  .containsExactly("text/event-stream");
+              assertThat(operation.successSchema().path("type").asText()).isEqualTo("string");
+            });
   }
 
   @Test
