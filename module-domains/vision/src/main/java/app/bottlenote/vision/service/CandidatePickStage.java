@@ -26,13 +26,18 @@ class CandidatePickStage {
 
   List<CandidateAlcohol> reorder(
       NormalizedPhoto photo, List<CandidateAlcohol> candidates, AnalysisTrace trace) {
-    if (!properties.candidatePick().enabled() || candidates.size() < 2) {
+    if (!properties.candidatePick().enabled()
+        || candidates.size() < 2
+        || !trace.session().canStartPick()) {
       return candidates;
     }
     CandidatePick pick =
         trace.run(
             VisionStage.CANDIDATE_PICK,
-            () -> candidatePicker.pick(photo, candidates, trace.beforeSend()),
+            () ->
+                trace
+                    .session()
+                    .callModel(() -> candidatePicker.pick(photo, candidates, trace.beforeSend())),
             result ->
                 result instanceof CandidatePick.Picked
                     ? StageOutcome.COMPLETED
@@ -43,6 +48,7 @@ class CandidatePickStage {
         || hasTwin(picked.choice(), candidates)) {
       return candidates;
     }
+    trace.ranked(picked);
     // 같은 확률이면 글자 점수 순서를 유지한다. 정렬은 안정적이다
     return candidates.stream()
         .sorted(

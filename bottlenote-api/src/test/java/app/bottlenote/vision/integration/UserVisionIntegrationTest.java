@@ -2,6 +2,7 @@ package app.bottlenote.vision.integration;
 
 import static app.bottlenote.vision.fixture.VisionTestPhotos.jpeg;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import app.bottlenote.IntegrationTestSupport;
 import app.bottlenote.alcohols.domain.Alcohol;
@@ -14,17 +15,23 @@ import app.bottlenote.vision.domain.VisionAnalysisRepository;
 import app.bottlenote.vision.domain.VisionRegistrationRepository;
 import app.bottlenote.vision.fixture.InMemoryVisionPhotoStorage;
 import app.bottlenote.vision.service.VisionRegistrationService;
+import app.external.decision.dto.response.DecisionAnswer;
 import app.external.decision.dto.response.DecisionFailureType;
 import app.external.decision.dto.response.DecisionResult;
+import app.external.decision.dto.response.DecisionUsage;
 import app.external.decision.fixture.FakeDecisionClient;
+import app.external.imagereading.dto.request.ImageReadingRequest;
 import app.external.imagereading.dto.response.ImageReadingFailureType;
+import app.external.imagereading.dto.response.ImageReadingResult;
 import app.external.imagereading.fixture.FakeImageReadingClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -34,6 +41,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -52,7 +61,8 @@ import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 @TestPropertySource(
     properties = {
       "spring.servlet.multipart.max-file-size=5MB",
-      "spring.servlet.multipart.max-request-size=6MB"
+      "spring.servlet.multipart.max-request-size=6MB",
+      "bottlenote.observability.visitor-telemetry.enabled=true"
     })
 @Tag("integration")
 @DisplayName("[integration] 사용자 라벨 분석")
@@ -73,7 +83,7 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
       """
       {"bottle":true,"labelLegible":true,"englishName":"QuantumTestMalt","koreanName":"","visibleText":""}
       """;
-  @Autowired FakeImageReadingClient reader;
+  @Autowired BlockingReader reader;
   @Autowired FakeDecisionClient decision;
   @Autowired InMemoryVisionPhotoStorage storage;
   @Autowired VisionAnalysisRepository analyses;
@@ -81,6 +91,27 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
   @Autowired StringRedisTemplate redis;
   private String bearer;
   private final byte[] photo = jpeg(300, 200);
+
+  static class BlockingReader extends FakeImageReadingClient {
+    volatile CountDownLatch hold;
+    volatile CountDownLatch interrupted;
+
+    @Override
+    public ImageReadingResult read(ImageReadingRequest request, Runnable beforeSend) {
+      var result = super.read(request, beforeSend);
+      var barrier = hold;
+      if (barrier != null) {
+        try {
+          if (!barrier.await(25, TimeUnit.SECONDS)) throw new AssertionError("판독 대기 시간 초과");
+        } catch (InterruptedException e) {
+          Thread.currentThread().interrupt();
+          interrupted.countDown();
+        }
+      }
+      // 취소 요청 뒤 정상 응답이 늦게 도착해도 저장하지 않아야 한다.
+      return result;
+    }
+  }
 
   @TestConfiguration(proxyBeanMethods = false)
   static class Fakes {
@@ -98,8 +129,8 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
 
     @Bean
     @Primary
-    FakeImageReadingClient fakeImageReadingClient() {
-      return new FakeImageReadingClient();
+    BlockingReader fakeImageReadingClient() {
+      return new BlockingReader();
     }
 
     @Bean
@@ -112,6 +143,8 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
   @BeforeEach
   void setUp() {
     redis.delete(redis.keys("bn:vision:*"));
+    reader.hold = null;
+    reader.interrupted = new CountDownLatch(1);
     reader.clear();
     decision.clear();
     storage.allowStore();
@@ -119,8 +152,17 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
   }
 
   @Test
-  @DisplayName("로그인하지 않으면 네 API를 모두 거절하고 분석을 시작하지 않는다")
+  @DisplayName("로그인하지 않으면 다섯 API를 모두 거절하고 분석을 시작하지 않는다")
   void 인증을_요구한다() throws Exception {
+    mockMvcTester
+        .post()
+        .uri(ANALYSES + "/stream")
+        .accept(MediaType.TEXT_EVENT_STREAM)
+        .multipart()
+        .file("photo", photo)
+        .exchange()
+        .assertThat()
+        .hasStatus(401);
     mockMvcTester.get().uri(ANALYSES + "/1").exchange().assertThat().hasStatus(401);
     mockMvcTester
         .post()
@@ -271,6 +313,183 @@ class UserVisionIntegrationTest extends IntegrationTestSupport {
   }
 
   @LocalServerPort int port;
+
+  private HttpRequest streamRequest(byte[] bytes) {
+    var payload =
+        HttpRequest.BodyPublishers.concat(
+            HttpRequest.BodyPublishers.ofString(
+                "--photoBoundary\r\nContent-Disposition: form-data; name=\"photo\"; filename=\"test.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"),
+            HttpRequest.BodyPublishers.ofByteArray(bytes),
+            HttpRequest.BodyPublishers.ofString("\r\n--photoBoundary--\r\n"));
+    return HttpRequest.newBuilder(URI.create("http://localhost:" + port + ANALYSES + "/stream"))
+        .timeout(Duration.ofSeconds(15))
+        .header("Authorization", bearer)
+        .header("Accept", "text/event-stream")
+        .header("Content-Type", "multipart/form-data; boundary=photoBoundary")
+        .POST(payload)
+        .build();
+  }
+
+  @Test
+  @DisplayName("실제 HTTP 연결에서 판독을 마치기 전에 두 이벤트를 받고 저장 후 완료하며 캐시 적중 시 판독을 생략한다")
+  void 판독_중에_진행을_전송한다() throws Exception {
+    reader.willSucceed(LABEL);
+    var hold = new CountDownLatch(1);
+    reader.hold = hold;
+    try (var client = HttpClient.newHttpClient()) {
+      try {
+        var response =
+            client
+                .sendAsync(streamRequest(photo), HttpResponse.BodyHandlers.ofLines())
+                .get(7, TimeUnit.SECONDS);
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("Content-Type").orElseThrow())
+            .startsWith("text/event-stream");
+        try (var body = response.body()) {
+          var lines = body.filter(line -> !line.isBlank()).iterator();
+          assertThat(lines.next()).isEqualTo("event:progress");
+          assertThat(lines.next()).isEqualTo("data:{\"stage\":\"CHECKING_PHOTO\"}");
+          assertThat(lines.next()).isEqualTo("event:progress");
+          assertThat(lines.next()).isEqualTo("data:{\"stage\":\"READING_LABEL\"}");
+          assertThat(lines.next()).isEqualTo(":keep-alive");
+          hold.countDown();
+          assertThat(lines.next()).isEqualTo("event:progress");
+          assertThat(lines.next()).isEqualTo("data:{\"stage\":\"MATCHING\"}");
+          assertThat(lines.next()).isEqualTo("event:progress");
+          assertThat(lines.next()).isEqualTo("data:{\"stage\":\"FINALIZING\"}");
+          assertThat(lines.next()).isEqualTo("event:completed");
+          var result = mapper.readTree(lines.next().substring(5));
+          assertThat(result.path("outcome").asText()).isEqualTo("NO_MATCH");
+          assertThat(result.at("/quota/remaining").asInt()).isEqualTo(9);
+          detail(result.path("analysisId").asLong(), bearer).assertThat().hasStatusOk();
+          assertThat(lines.hasNext()).isFalse();
+        }
+      } finally {
+        hold.countDown();
+      }
+      var cached = client.send(streamRequest(photo), HttpResponse.BodyHandlers.ofString());
+      assertThat(cached.body()).contains("event:completed").doesNotContain("READING_LABEL");
+      assertThat(reader.callCount()).isOne();
+      assertThat(remaining()).isEqualTo(8);
+    }
+  }
+
+  @ParameterizedTest
+  @ValueSource(booleans = {false, true})
+  @DisplayName("10초가 지나면 대기 중인 모델을 중단하고 실제 전송 여부에 맞는 타임아웃을 한 번 보낸다")
+  void 분석_시간을_제한한다(boolean sent) throws Exception {
+    if (sent) reader.willSucceed(LABEL);
+    var hold = new CountDownLatch(1);
+    reader.hold = hold;
+    int stored = storage.count();
+    int records = jdbc.queryForObject("SELECT COUNT(*) FROM vision_analyses", Integer.class);
+    try (var client = HttpClient.newHttpClient()) {
+      long started = System.nanoTime();
+      var response =
+          client
+              .sendAsync(streamRequest(photo), HttpResponse.BodyHandlers.ofString())
+              .get(14, TimeUnit.SECONDS);
+      assertThat(Duration.ofNanos(System.nanoTime() - started))
+          .isGreaterThanOrEqualTo(Duration.ofSeconds(10));
+      assertThat(response.statusCode()).isEqualTo(200);
+      assertThat(response.body())
+          .contains("READING_LABEL", ":keep-alive")
+          .containsOnlyOnce("event:error")
+          .doesNotContain("event:completed", "MATCHING", "FINALIZING");
+      var data = mapper.readTree(response.body().split("event:error\ndata:")[1]);
+      assertThat(data.path("code").asInt()).isEqualTo(504);
+      assertThat(data.at("/errors/0/code").asText()).isEqualTo("ANALYSIS_TIMEOUT");
+      assertThat(data.at("/meta/charged").isBoolean()).isTrue();
+      assertThat(data.at("/meta/charged").booleanValue()).isEqualTo(sent);
+      assertThat(reader.interrupted.await(2, TimeUnit.SECONDS)).isTrue();
+      await()
+          .atMost(Duration.ofSeconds(3))
+          .untilAsserted(
+              () -> {
+                assertThat(admission.quota(getTokenUserId()).pending()).isZero();
+                assertThat(remaining()).isEqualTo(sent ? 9 : 10);
+              });
+      assertThat(storage.count()).isEqualTo(stored);
+      assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM vision_analyses", Integer.class))
+          .isEqualTo(records);
+    } finally {
+      hold.countDown();
+    }
+  }
+
+  @Test
+  @DisplayName("스트림을 열기 전 입력 오류는 JSON으로, 이후 판독 실패는 차감 정보가 있는 error로 끝낸다")
+  void 스트림_오류를_구분한다() throws Exception {
+    var invalid =
+        mockMvcTester
+            .post()
+            .uri(ANALYSES + "/stream")
+            .header("Authorization", bearer)
+            .accept(MediaType.TEXT_EVENT_STREAM)
+            .multipart()
+            .file("photo", new byte[0])
+            .exchange();
+    error(invalid, 400, "PHOTO_REQUIRED", false);
+    reader.willFail(ImageReadingFailureType.TIMEOUT);
+    try (var client = HttpClient.newHttpClient()) {
+      var response = client.send(streamRequest(photo), HttpResponse.BodyHandlers.ofString());
+      assertThat(response.statusCode()).isEqualTo(200);
+      assertThat(response.body()).containsOnlyOnce("event:error").doesNotContain("event:completed");
+      var error = mapper.readTree(response.body().split("event:error\\ndata:")[1]);
+      assertThat(error.at("/errors/0/code").asText()).isEqualTo("LABEL_READER_UNAVAILABLE");
+      assertThat(error.at("/meta/charged").asBoolean()).isTrue();
+      assertThat(remaining()).isEqualTo(9);
+    }
+  }
+
+  @Test
+  @DisplayName("스트림에서만 Decision 원점수를 내림차순으로 보내고 기존 분석과 상세 조회는 점수를 노출하지 않는다")
+  void 스트림에서만_후보_점수를_반환한다() throws Exception {
+    alcohols.persistAlcohol(Alcohol.builder().korName("글렌알라키 셰리").engName("GlenAllachie Sherry"));
+    alcohols.persistAlcohol(
+        Alcohol.builder().korName("글렌알라키 8년 셰리").engName("GlenAllachie 8yo Sherry").age("8"));
+    reader.willSucceed(GLEN);
+    decision.willReturn(
+        new DecisionResult.Success(
+            "model",
+            Map.of(
+                "candidate_pick",
+                new DecisionAnswer.Choice("B", Map.of("A", 0.15, "B", 0.75, "NONE", 0.10), 0.9)),
+            new DecisionUsage(40, 2)));
+    try (var client = HttpClient.newHttpClient()) {
+      var response = client.send(streamRequest(photo), HttpResponse.BodyHandlers.ofString());
+      assertThat(response.body())
+          .containsOnlyOnce("event:completed")
+          .doesNotContain("llmCalls", "instructions", "probabilities");
+      var result = mapper.readTree(response.body().split("event:completed\\ndata:")[1]);
+      var candidates = result.get("candidates");
+      assertThat(candidates).hasSize(2);
+      assertThat(candidates.at("/0/decisionScore").doubleValue()).isEqualTo(0.75);
+      assertThat(candidates.at("/1/decisionScore").doubleValue()).isEqualTo(0.15);
+      long id = result.get("analysisId").asLong();
+      var detailCandidates = body(detail(id, bearer)).at("/data/candidates");
+      assertThat(detailCandidates).hasSize(2);
+      for (int i = 0; i < candidates.size(); i++) {
+        var legacy = detailCandidates.get(i);
+        assertThat(legacy.has("decisionScore")).isFalse();
+        assertThat(legacy.get("alcoholId")).isEqualTo(candidates.get(i).get("alcoholId"));
+      }
+      assertThat(remaining()).isEqualTo(9);
+
+      var original = body(upload(photo)).at("/data/candidates");
+      assertThat(original).hasSize(2);
+      assertThat(original).allMatch(item -> !item.has("decisionScore"));
+      assertThat(remaining()).isEqualTo(8);
+
+      decision.clear();
+      var fallback = client.send(streamRequest(photo), HttpResponse.BodyHandlers.ofString());
+      var unranked = mapper.readTree(fallback.body().split("event:completed\ndata:")[1]);
+      assertThat(unranked.get("candidates"))
+          .hasSize(2)
+          .allMatch(item -> item.path("decisionScore").isNull());
+      assertThat(remaining()).isEqualTo(7);
+    }
+  }
 
   @Test
   @DisplayName("서블릿이 파일을 거절해도 413과 미차감 안내를 반환한다")

@@ -1,5 +1,7 @@
 package app.bottlenote.vision.product.controller;
 
+import static app.bottlenote.global.exception.custom.code.ValidExceptionCode.UNKNOWN_ERROR;
+
 import app.bottlenote.global.data.response.Error;
 import app.bottlenote.global.data.response.GlobalResponse;
 import app.bottlenote.vision.exception.VisionExceptionCode;
@@ -14,6 +16,11 @@ public final class UserVisionErrors {
       response.getBody().getMeta().put("charged", charged);
     }
     return response;
+  }
+
+  public static ResponseEntity<GlobalResponse> unknown() {
+    return GlobalResponse.error(
+        new Error(UNKNOWN_ERROR, UNKNOWN_ERROR.getHttpStatus(), "서버 내부 오류가 발생했습니다."));
   }
 
   public static String message(VisionExceptionCode code) {

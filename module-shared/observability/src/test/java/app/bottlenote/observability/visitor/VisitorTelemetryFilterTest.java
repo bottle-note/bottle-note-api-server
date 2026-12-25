@@ -39,6 +39,28 @@ class VisitorTelemetryFilterTest {
       Clock.fixed(Instant.parse("2026-07-16T15:00:00Z"), ZoneId.of("Asia/Seoul"));
 
   @Test
+  @DisplayName("SSE는 체인 안에서 즉시 전송하고 방문 쿠키를 한 번 발급한다")
+  void 이벤트를_버퍼링하지_않는다() throws Exception {
+    var publisher = new CapturingPublisher();
+    var filter =
+        new VisitorTelemetryFilter(
+            publisher, () -> 42L, request -> null, IDENTITY_RESOLVER, FIXED_CLOCK);
+    var request = new MockHttpServletRequest("POST", "/api/v1/stream");
+    var response = new MockHttpServletResponse();
+    filter.doFilter(request, response, (req, res) -> {
+      res.setContentType("text/event-stream;charset=UTF-8");
+      res.getOutputStream().print("data:1\n\n");
+      res.flushBuffer();
+      assertThat(response.getContentAsString()).isEqualTo("data:1\n\n");
+      assertThat(response.isCommitted()).isTrue();
+      res.getOutputStream().print("data:2\n\n");
+    });
+    assertThat(response.getContentAsString()).isEqualTo("data:1\n\ndata:2\n\n");
+    assertThat(response.getHeaders(HttpHeaders.SET_COOKIE)).hasSize(1);
+    assertThat(publisher.single().userId()).isEqualTo(42L);
+  }
+
+  @Test
   @DisplayName("최초 성공 요청은 쿠키를 발급하고 같은 방문자를 즉시 발행한다")
   void 최초_성공_요청을_발행한다() throws Exception {
     CapturingPublisher publisher = new CapturingPublisher();

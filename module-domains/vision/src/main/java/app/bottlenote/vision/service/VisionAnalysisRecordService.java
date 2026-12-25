@@ -64,7 +64,11 @@ public class VisionAnalysisRecordService {
    * 남긴다.
    */
   VisionAnalysisResult record(
-      NormalizedPhoto photo, VisionAnalysisResult result, Runnable beforeCommit) {
+      NormalizedPhoto photo,
+      VisionAnalysisResult result,
+      Runnable beforeCommit,
+      VisionAnalysisSession session) {
+    session.check();
     VisionAnalysis.VisionAnalysisBuilder draft = toDraft(photo, result);
     Optional<String> photoKey = visionPhotoStorage.store(photo);
     if (photoKey.isEmpty()) {
@@ -76,14 +80,16 @@ public class VisionAnalysisRecordService {
       savedId =
           newTransaction.execute(
               status -> {
+                session.check();
                 var id = saveOrRollback(analysis, status);
                 if (id.isPresent() && !(result instanceof VisionAnalysisResult.Failed)) {
                   beforeCommit.run();
                 }
+                session.check();
                 return id;
               });
     } catch (VisionException failure) {
-      // 차감 실패로 저장을 롤백했으므로 임시 사진을 정리한다.
+      // 차감 실패나 기한 초과로 저장을 롤백했으므로 임시 사진을 정리한다.
       visionPhotoStorage.delete(photoKey.get());
       throw failure;
     } catch (CannotCreateTransactionException | UnexpectedRollbackException e) {

@@ -6,7 +6,6 @@ import app.bottlenote.global.security.SecurityContextUtil;
 import app.bottlenote.user.exception.UserException;
 import app.bottlenote.user.exception.UserExceptionCode;
 import app.bottlenote.vision.domain.VisionAnalysisResult;
-import app.bottlenote.vision.exception.VisionException;
 import app.bottlenote.vision.exception.VisionExceptionCode;
 import app.bottlenote.vision.product.controller.docs.UserVisionApiDocs;
 import app.bottlenote.vision.product.dto.request.UserVisionRegistrationRequest;
@@ -19,7 +18,6 @@ import app.bottlenote.vision.service.VisionRegistrationService;
 import io.swagger.v3.oas.annotations.Parameter;
 import jakarta.validation.Valid;
 import java.io.IOException;
-import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -75,12 +73,7 @@ public class UserVisionController {
       @RequestPart("photo") MultipartFile photo,
       @Parameter(hidden = true) MultipartHttpServletRequest request)
       throws IOException {
-    long userId = userId();
-    if (request.getMultiFileMap().values().stream().mapToInt(List::size).sum() != 1) {
-      throw new VisionException(VisionExceptionCode.PHOTO_SINGLE_REQUIRED);
-    }
-    if (photo.isEmpty()) throw new VisionException(VisionExceptionCode.PHOTO_REQUIRED);
-    var analysis = service.analyze(userId, photo.getBytes());
+    var analysis = service.analyze(userId(), UserVisionUpload.readPhoto(photo, request));
     if (analysis.result() instanceof VisionAnalysisResult.Failed failed) {
       return UserVisionErrors.response(
           VisionExceptionCode.from(failed.reason()), analysis.charged());

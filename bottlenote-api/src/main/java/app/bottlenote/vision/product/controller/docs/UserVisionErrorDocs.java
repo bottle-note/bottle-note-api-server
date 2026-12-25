@@ -40,11 +40,7 @@ public class UserVisionErrorDocs implements OperationCustomizer, OpenApiCustomiz
 
   @Override
   public void customise(OpenAPI openApi) {
-    Schema<?> result = openApi.getComponents().getSchemas().get("UserVisionAnalysisResponse");
-    if (result != null) {
-      nullableReference(result.getProperties().get("label"));
-      nullableReference(result.getProperties().get("alcohol"));
-    }
+    nullableAnalysisFields(openApi.getComponents().getSchemas().get("UserVisionAnalysisResponse"));
     openApi
         .getComponents()
         .addSchemas(
@@ -65,6 +61,12 @@ public class UserVisionErrorDocs implements OperationCustomizer, OpenApiCustomiz
                             new BooleanSchema()
                                 .description(
                                     "true는 1장 차감, false는 미차감입니다. 차감 여부를 반환하지 못하면 필드를 생략합니다."))));
+  }
+
+  static void nullableAnalysisFields(Schema<?> result) {
+    if (result == null) return;
+    nullableReference(result.getProperties().get("label"));
+    nullableReference(result.getProperties().get("alcohol"));
   }
 
   // OpenAPI 3.1에서 참조 타입과 null을 함께 허용한다.
@@ -119,6 +121,13 @@ public class UserVisionErrorDocs implements OperationCustomizer, OpenApiCustomiz
       MediaType serverError = json(ERROR_SCHEMA);
       unknownError(serverError);
       addResponse(operation, 500, "서버 오류로 잔여 횟수를 확인할 수 없습니다. 잠시 후 조회만 다시 시도하세요.", serverError);
+    } else if (handler.hasMethodAnnotation(UserVisionStreamDocs.Analyze.class)) {
+      describeAuthentication(operation);
+      describe(operation, "photo에 사진 한 장만 전송하세요.", PHOTO_REQUIRED, PHOTO_SINGLE_REQUIRED);
+      describe(operation, "업로드 용량을 줄이세요.", PHOTO_TOO_LARGE);
+      MediaType serverError = json(ANALYSIS_ERROR_SCHEMA);
+      unknownError(serverError);
+      addResponse(operation, 500, "사진 전송을 자동으로 재시도하지 마세요.", serverError);
     } else if (handler.hasMethodAnnotation(UserVisionApiDocs.Analyze.class)) {
       describeAuthentication(operation);
       describe(

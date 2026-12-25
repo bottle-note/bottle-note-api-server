@@ -37,8 +37,11 @@ import app.bottlenote.vision.fixture.FakeLabelReader;
 import app.bottlenote.vision.fixture.FakePhotoGate;
 import app.bottlenote.vision.fixture.FakeUserAnalysisAdmission;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
@@ -71,6 +74,102 @@ class VisionAnalysisServiceTest {
     private final UserVisionService userService =
         new UserVisionService(admission, pipeline.service);
     private final byte[] photo = jpeg(400, 200);
+
+    @Test
+    @DisplayName("정렬에 쓴 원점수만 해당 요청에 전달하고 판정 보류나 실패 시에는 전달하지 않는다")
+    void 요청별로_정렬_점수를_전달한다() {
+      pipeline.reader.reads(new BottleLabel(true, true, "GlenAllachie", "", "", "", "", ""));
+      pipeline.catalog.respond(
+          AlcoholLabelSearchInfo.of(List.of("glenallachie")), List.of(EIGHT_FINISH, EIGHT));
+      var received = new ArrayList<Map<Long, Double>>();
+      var observer =
+          new VisionAnalysisObserver() {
+            @Override
+            public void onStageStarted(VisionStage stage) {}
+
+            @Override
+            public void onCandidatesRanked(Map<Long, Double> scores) {
+              received.add(scores);
+            }
+          };
+      var scores = Map.of(279L, 0.1, 5424L, 0.85);
+      pipeline.picker.picks(5424L, scores);
+      userService.analyze(1, photo, VisionAnalysisSession.stream(observer));
+      assertThat(received).containsExactly(scores);
+
+      userService.analyze(1, photo);
+      pipeline.picker.answersNone();
+      userService.analyze(1, photo, VisionAnalysisSession.stream(observer));
+      pipeline.picker.fails("TIMEOUT");
+      userService.analyze(1, photo, VisionAnalysisSession.stream(observer));
+      assertThat(pipeline.picker.requests()).hasSize(4);
+      assertThat(received).containsExactly(scores);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"7999999999, true", "8000000000, false", "9999999999, false"})
+    @DisplayName("재정렬 시작 시각이 8초 이상이면 결정 모델을 생략하고 검색 순서로 저장한다")
+    void 재정렬_시작_시각을_제한한다(long elapsed, boolean shouldPick) {
+      pipeline.reader.reads(new BottleLabel(true, true, "GlenAllachie", "", "", "", "", ""));
+      pipeline.catalog.respond(
+          AlcoholLabelSearchInfo.of(List.of("glenallachie")), List.of(EIGHT_FINISH, EIGHT));
+      pipeline.picker.picks(5424L, Map.of(279L, 0.1, 5424L, 0.85));
+      var clock = new AtomicLong();
+      var session =
+          new VisionAnalysisSession(
+              stage -> {
+                if (stage == SCORING) clock.set(elapsed);
+              },
+              clock::get);
+
+      var result = userService.analyze(1, photo, session).result();
+
+      assertThat(result).isInstanceOf(VisionAnalysisResult.Candidates.class);
+      assertThat(pipeline.picker.requests()).hasSize(shouldPick ? 1 : 0);
+      assertThat(stagesOf(result).contains(VisionStage.CANDIDATE_PICK)).isEqualTo(shouldPick);
+      assertThat(savedAnalysis(result).getCandidateAlcoholIds())
+          .isEqualTo(shouldPick ? List.of(5424L, 279L) : List.of(279L, 5424L));
+      assertThat(userService.quota(1).remaining()).isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("대기열에서 이미 10초가 지났으면 예약과 분석을 시작하지 않는다")
+    void 대기_시간도_기한에_포함한다() {
+      var session =
+          new VisionAnalysisSession(
+              VisionAnalysisObserver.NONE, () -> TimeUnit.SECONDS.toNanos(10));
+      assertThatThrownBy(() -> userService.analyze(1, photo, session))
+          .isInstanceOfSatisfying(
+              VisionException.class,
+              e ->
+                  assertThat(e.getExceptionCode()).isEqualTo(VisionExceptionCode.ANALYSIS_TIMEOUT));
+      assertThat(session.charged()).isFalse();
+      assertThat(userService.quota(1).remaining()).isEqualTo(10);
+      assertThat(pipeline.reader.callCount()).isZero();
+      assertThat(pipeline.storage.count()).isZero();
+    }
+
+    @Test
+    @DisplayName("모델 전송 후 저장 직전에 만료되면 한 번만 차감하고 사진을 저장하지 않는다")
+    void 저장_전에도_기한을_검사한다() {
+      pipeline.reader.reads(GLENALLACHIE);
+      var clock = new AtomicLong();
+      var session =
+          new VisionAnalysisSession(
+              stage -> {
+                if (stage == VisionStage.RECORD) clock.set(TimeUnit.SECONDS.toNanos(10));
+              },
+              clock::get);
+      assertThatThrownBy(() -> userService.analyze(1, photo, session))
+          .isInstanceOfSatisfying(
+              VisionException.class,
+              e ->
+                  assertThat(e.getExceptionCode()).isEqualTo(VisionExceptionCode.ANALYSIS_TIMEOUT));
+      assertThat(session.charged()).isTrue();
+      assertThat(userService.quota(1).remaining()).isEqualTo(9);
+      assertThat(userService.quota(1).pending()).isZero();
+      assertThat(pipeline.storage.count()).isZero();
+    }
 
     @Test
     @DisplayName("완료 직후 잔여량만 조회하지 못해도 분석 ID와 차감 결과를 돌려준다")

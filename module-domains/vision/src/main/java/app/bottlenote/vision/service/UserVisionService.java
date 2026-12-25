@@ -33,21 +33,29 @@ public class UserVisionService {
 
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public Analysis analyze(long userId, byte[] photo) {
-    try (Charge charge = reserve(userId)) {
+    return analyze(userId, photo, VisionAnalysisSession.unlimited());
+  }
+
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  public Analysis analyze(long userId, byte[] photo, VisionAnalysisSession session) {
+    session.check();
+    try (Charge charge = new Charge(reserve(userId), session)) {
       var result =
           analysisService.analyzePhoto(
-              photo, new AnalysisTrace(charge::beforeSend), charge::beforeCommit);
+              photo, new AnalysisTrace(charge::beforeSend, session), charge::beforeCommit);
       if (result instanceof VisionAnalysisResult.Failed) {
         return new Analysis(result, charge.state == State.MODEL_SENT, null);
       }
       charge.state = State.COMPLETED;
+      session.settled(true);
+      session.check();
       return new Analysis(result, true, quotaAfterSuccess(userId));
     }
   }
 
-  private Charge reserve(long userId) {
+  private Reservation reserve(long userId) {
     try {
-      return new Charge(admission.reserve(userId));
+      return admission.reserve(userId);
     } catch (DataAccessException e) {
       throw unavailable(e);
     }
@@ -79,11 +87,14 @@ public class UserVisionService {
   @RequiredArgsConstructor
   private final class Charge implements AutoCloseable {
     private final Reservation reservation;
+    private final VisionAnalysisSession session;
     private State state = State.RESERVED;
 
     synchronized void beforeSend() {
+      session.check();
       if (state == State.MODEL_SENT) return;
       confirm();
+      session.sending();
       state = State.MODEL_SENT;
     }
 
@@ -94,6 +105,7 @@ public class UserVisionService {
     private void confirm() {
       if (state != State.RESERVED)
         throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+      session.charging();
       state = State.CHARGING;
       try {
         admission.charge(reservation);
@@ -109,7 +121,10 @@ public class UserVisionService {
     public void close() {
       try {
         // Redis 차감 응답을 잃었거나 DB 커밋이 실패해도 이 예약만 복구한다.
-        if (state == State.CHARGING) admission.refundUnsent(reservation);
+        if (state == State.CHARGING) {
+          admission.refundUnsent(reservation);
+          session.settled(false);
+        }
       } catch (DataAccessException e) {
         log.error(
             "[Vision] 미전송 분석 차감 취소 실패 userId={} cause={}",

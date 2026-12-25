@@ -1,8 +1,5 @@
 package app.bottlenote.vision.product.controller;
 
-import static app.bottlenote.global.exception.custom.code.ValidExceptionCode.UNKNOWN_ERROR;
-
-import app.bottlenote.global.data.response.Error;
 import app.bottlenote.global.data.response.GlobalResponse;
 import app.bottlenote.global.exception.custom.AbstractCustomException;
 import app.bottlenote.vision.exception.VisionException;
@@ -42,10 +39,15 @@ public class UserVisionFailureResolver implements HandlerExceptionResolver, Orde
       HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
     // multipart 파싱은 컨트롤러 선택 전에 실패할 수 있다.
     String path = request.getRequestURI().substring(request.getContextPath().length());
-    boolean upload = "POST".equals(request.getMethod()) && path.equals("/api/v1/vision/analyses");
+    if (response.isCommitted()) return null;
+    boolean upload =
+        "POST".equals(request.getMethod())
+            && (path.equals("/api/v1/vision/analyses")
+                || path.equals("/api/v1/vision/analyses/stream"));
     boolean product =
         handler instanceof HandlerMethod method
-            && method.getBeanType() == UserVisionController.class;
+            && (method.getBeanType() == UserVisionController.class
+                || method.getBeanType() == UserVisionStreamController.class);
     if (!upload && !product) return null;
     VisionExceptionCode code =
         switch (ex) {
@@ -74,9 +76,7 @@ public class UserVisionFailureResolver implements HandlerExceptionResolver, Orde
         && !(ex instanceof ErrorResponse)) {
       // 예기치 않은 실패에는 내부 예외 원문과 확인하지 못한 차감 여부를 싣지 않는다.
       log.error("[Vision] 사용자 요청 처리 실패 cause={}", ex.getClass().getName());
-      entity =
-          GlobalResponse.error(
-              new Error(UNKNOWN_ERROR, UNKNOWN_ERROR.getHttpStatus(), "서버 내부 오류가 발생했습니다."));
+      entity = UserVisionErrors.unknown();
     } else {
       return null;
     }

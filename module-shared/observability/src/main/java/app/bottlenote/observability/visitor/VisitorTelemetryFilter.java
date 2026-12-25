@@ -2,6 +2,7 @@ package app.bottlenote.observability.visitor;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
+import jakarta.servlet.ServletOutputStream;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,6 +27,7 @@ import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseCookie;
 import org.springframework.lang.NonNull;
 import org.springframework.util.StringUtils;
@@ -105,7 +107,6 @@ public final class VisitorTelemetryFilter extends OncePerRequestFilter {
       @NonNull FilterChain filterChain)
       throws ServletException, IOException {
     long startedAt = System.currentTimeMillis();
-    ContentCachingResponseWrapper responseWrapper = new ContentCachingResponseWrapper(response);
     boolean completed = false;
 
     // 쿠키가 없는 첫 요청에서도 핸들러가 같은 방문자로 기록하도록 처리 전에 식별값을 확정한다.
@@ -114,6 +115,8 @@ public final class VisitorTelemetryFilter extends OncePerRequestFilter {
     String visitorId =
         existingVisitorId.orElseGet(
             () -> identityResolver.resolve(clientIp, request.getHeader(HttpHeaders.USER_AGENT)));
+    var responseWrapper =
+        new VisitorResponse(response, existingVisitorId.isEmpty() ? visitorId : null);
     String hashedVisitorId = digest(visitorId);
     ClientInfo clientInfo = parseClientInfo(request.getHeader(HttpHeaders.USER_AGENT));
     request.setAttribute(VISITOR_ID_ATTRIBUTE, hashedVisitorId);
@@ -126,9 +129,7 @@ public final class VisitorTelemetryFilter extends OncePerRequestFilter {
     } finally {
       long durationMs = System.currentTimeMillis() - startedAt;
       if (completed && isSuccessful(responseWrapper)) {
-        if (existingVisitorId.isEmpty()) {
-          issueVisitorCookie(responseWrapper, visitorId);
-        }
+        responseWrapper.issueCookieOnce();
         VisitorTelemetry telemetry =
             createTelemetry(
                 request, responseWrapper, durationMs, hashedVisitorId, clientIp, clientInfo);
@@ -161,6 +162,41 @@ public final class VisitorTelemetryFilter extends OncePerRequestFilter {
       return Optional.of(UUID.fromString(cookie.getValue()).toString());
     } catch (IllegalArgumentException ignored) {
       return Optional.empty();
+    }
+  }
+
+  // SSE는 필터 종료 후에도 쓰므로 첫 이벤트 전에 쿠키를 발급하고 버퍼를 우회한다.
+  private final class VisitorResponse extends ContentCachingResponseWrapper {
+    private String newVisitorId;
+
+    VisitorResponse(HttpServletResponse response, String newVisitorId) {
+      super(response);
+      this.newVisitorId = newVisitorId;
+    }
+
+    synchronized void issueCookieOnce() {
+      if (newVisitorId != null && isSuccessful(this)) {
+        issueVisitorCookie(this, newVisitorId);
+        newVisitorId = null;
+      }
+    }
+
+    private boolean streaming() {
+      String type = getContentType();
+      return type != null && type.startsWith(MediaType.TEXT_EVENT_STREAM_VALUE);
+    }
+
+    @Override
+    public ServletOutputStream getOutputStream() throws IOException {
+      if (!streaming()) return super.getOutputStream();
+      issueCookieOnce();
+      return getResponse().getOutputStream();
+    }
+
+    @Override
+    public void flushBuffer() throws IOException {
+      if (streaming()) getResponse().flushBuffer();
+      else super.flushBuffer();
     }
   }
 
