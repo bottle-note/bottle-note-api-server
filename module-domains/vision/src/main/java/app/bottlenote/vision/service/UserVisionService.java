@@ -92,7 +92,18 @@ public class UserVisionService {
 
     synchronized void beforeSend() {
       session.check();
-      if (state == State.MODEL_SENT) return;
+      if (state == State.MODEL_SENT) {
+        if (session.streaming()) {
+          try {
+            if (!admission.active(reservation))
+              throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+          } catch (DataAccessException e) {
+            throw unavailable(e);
+          }
+          session.check();
+        }
+        return;
+      }
       confirm();
       session.sending();
       state = State.MODEL_SENT;

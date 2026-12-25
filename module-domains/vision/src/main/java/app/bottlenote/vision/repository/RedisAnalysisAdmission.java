@@ -22,6 +22,8 @@ import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -39,6 +41,7 @@ import org.springframework.stereotype.Repository;
 public class RedisAnalysisAdmission
     implements AnalysisAdmission, UserAnalysisAdmission, DisposableBean {
   // 두 key가 같은 slot에 있어야 Redis Cluster에서도 스크립트 하나로 실행할 수 있다
+  private static final String HEALTH_KEY = "bn:vision:{admission}:health";
   private static final String SLOTS_KEY = "bn:vision:{admission}:slots";
   private static final String ADMIN_KEY_PREFIX = "bn:vision:{admission}:admin:";
   private static final long GRANTED = 0;
@@ -53,11 +56,14 @@ public class RedisAnalysisAdmission
   private static final DefaultRedisScript<Long> ADMIT =
       new DefaultRedisScript<>(
           NOW_MS
+              + RedisAdmissionHealth.guard(6)
               + """
               redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
               if redis.call('ZCARD', KEYS[1]) >= tonumber(ARGV[2]) then return 1 end
               if tonumber(redis.call('GET', KEYS[2]) or '0') >= tonumber(ARGV[3]) then return 2 end
               if redis.call('INCR', KEYS[2]) == 1 then redis.call('PEXPIRE', KEYS[2], ARGV[4]) end
+              local receipt = math.min(tonumber(ARGV[1]), redis.call('PTTL', KEYS[2]))
+              if receipt > 0 then redis.call('SET', KEYS[4], '1', 'PX', receipt) end
               redis.call('ZADD', KEYS[1], now + tonumber(ARGV[1]), ARGV[5])
               redis.call('PEXPIREAT', KEYS[1], redis.call('ZRANGE', KEYS[1], -1, -1, 'WITHSCORES')[2])
               return 0
@@ -69,8 +75,7 @@ public class RedisAnalysisAdmission
 
   // 사용자별로 최대 10개만 검사한다. 종료되거나 만료된 슬롯의 미확정 예약은 사용량에서 뺀다.
   private static final String DAILY_USAGE =
-      NOW_MS
-          + """
+      """
       local reset = (math.floor((now + 32400000) / 86400000) + 1) * 86400000 - 32400000
       redis.call('ZREMRANGEBYSCORE', KEYS[1], '-inf', now)
       local used, pending = 0, 0
@@ -87,11 +92,18 @@ public class RedisAnalysisAdmission
       """;
 
   private static final DefaultRedisScript<List> QUOTA =
-      new DefaultRedisScript<>(DAILY_USAGE + "return {used, pending, reset}", List.class);
+      new DefaultRedisScript<>(
+          NOW_MS
+              + RedisAdmissionHealth.quotaGuard()
+              + DAILY_USAGE
+              + "return {used, pending, reset}",
+          List.class);
 
   private static final DefaultRedisScript<Long> RESERVE =
       new DefaultRedisScript<>(
-          DAILY_USAGE
+          NOW_MS
+              + RedisAdmissionHealth.guard(5)
+              + DAILY_USAGE
               + """
           if used >= tonumber(ARGV[3]) then return -1 end
           if used + pending >= tonumber(ARGV[3]) then return -2 end
@@ -108,6 +120,7 @@ public class RedisAnalysisAdmission
   private static final DefaultRedisScript<Long> CHARGE =
       new DefaultRedisScript<>(
           NOW_MS
+              + RedisAdmissionHealth.guard(3)
               + """
           local expiry = redis.call('ZSCORE', KEYS[1], ARGV[1])
           if not expiry or tonumber(expiry) <= now then return 0 end
@@ -118,22 +131,77 @@ public class RedisAnalysisAdmission
           """,
           Long.class);
 
+  private static final DefaultRedisScript<Long> ACTIVE =
+      new DefaultRedisScript<>(
+          NOW_MS
+              + RedisAdmissionHealth.guard(3)
+              + """
+      local expiry = redis.call('ZSCORE', KEYS[1], ARGV[1])
+      if not expiry or tonumber(expiry) <= now then return 0 end
+      if now >= tonumber(ARGV[2]) or redis.call('HGET', KEYS[2], ARGV[1]) == 'used' then return 1 end
+      return 0
+      """,
+          Long.class);
+
+  // 응답이 유실된 요청의 토큰만 취소한다. 관리자의 다음 집계 기간에서는 이전 차감을 취소하지 않는다.
+  private static final DefaultRedisScript<Long> CANCEL_ADMIN =
+      new DefaultRedisScript<>(
+          """
+      redis.call('ZREM', KEYS[1], ARGV[1])
+      if redis.call('DEL', KEYS[4]) == 1 and tonumber(redis.call('GET', KEYS[2]) or '0') > 0 then
+        redis.call('DECR', KEYS[2])
+      end
+      return 1
+      """,
+          Long.class);
+
+  private static final DefaultRedisScript<Long> CANCEL_USER =
+      new DefaultRedisScript<>(
+          """
+      redis.call('ZREM', KEYS[1], ARGV[1])
+      if redis.call('HGET', KEYS[2], ARGV[1]) == 'pending' then
+        redis.call('HDEL', KEYS[2], ARGV[1])
+      end
+      return 1
+      """,
+          Long.class);
+
+  private long acquire(
+      DefaultRedisScript<Long> script, List<String> keys, String token, String... arguments) {
+    try {
+      Long result = redisTemplate.execute(script, keys, (Object[]) arguments);
+      if (result == null)
+        throw new org.springframework.dao.DataRetrievalFailureException("예약 결과 없음");
+      return result;
+    } catch (DataAccessException failure) {
+      try {
+        redisTemplate.execute(script == ADMIT ? CANCEL_ADMIN : CANCEL_USER, keys, token);
+      } catch (DataAccessException cleanup) {
+        log.warn("[Vision] 예약 반납 실패로 임대 만료까지 기다립니다 cause={}", cleanup.getClass().getSimpleName());
+      }
+      throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+    }
+  }
+
   private static List<String> userKeys(long userId) {
-    return List.of(SLOTS_KEY, USER_KEY_PREFIX + userId);
+    return List.of(SLOTS_KEY, USER_KEY_PREFIX + userId, HEALTH_KEY);
   }
 
   @Override
   public Reservation reserve(long userId) {
+    checkEnabled();
     String token = UUID.randomUUID().toString();
-    Long reset =
-        redisTemplate.execute(
+    long reset =
+        acquire(
             RESERVE,
             userKeys(userId),
+            token,
             millis(limits.analysisLease()),
             String.valueOf(limits.maxConcurrentAnalyses()),
             String.valueOf(DAILY_LIMIT),
-            token);
-    if (reset == null) throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+            token,
+            mode);
+    RedisAdmissionHealth.check(reset);
     if (reset == -1) throw new VisionException(VisionExceptionCode.DAILY_ANALYSIS_LIMIT_EXCEEDED);
     if (reset == -2) throw new VisionException(VisionExceptionCode.ANALYSIS_PENDING);
     if (reset == -3)
@@ -149,10 +217,25 @@ public class RedisAnalysisAdmission
             CHARGE,
             userKeys(reservation.userId()),
             reservation.token(),
-            String.valueOf(reservation.resetAtMillis()));
+            String.valueOf(reservation.resetAtMillis()),
+            mode);
+    if (result != null) RedisAdmissionHealth.check(result);
     if (!Long.valueOf(1).equals(result)) {
       throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
     }
+  }
+
+  @Override
+  public boolean active(Reservation reservation) {
+    Long status =
+        redisTemplate.execute(
+            ACTIVE,
+            userKeys(reservation.userId()),
+            reservation.token(),
+            String.valueOf(reservation.resetAtMillis()),
+            mode);
+    if (status != null && status <= -4) RedisAdmissionHealth.warn(status);
+    return Long.valueOf(1).equals(status);
   }
 
   @Override
@@ -167,7 +250,10 @@ public class RedisAnalysisAdmission
 
   @Override
   public Quota quota(long userId) {
-    List<?> result = redisTemplate.execute(QUOTA, userKeys(userId));
+    List<?> result = redisTemplate.execute(QUOTA, userKeys(userId), mode);
+    if (result != null && result.size() == 1 && result.getFirst() instanceof Number status) {
+      RedisAdmissionHealth.warn(status.longValue());
+    }
     if (result == null
         || result.size() != 3
         || result.stream().anyMatch(value -> !(value instanceof Number))) {
@@ -206,25 +292,59 @@ public class RedisAnalysisAdmission
           });
   private final Map<String, ScheduledFuture<?>> renewals = new ConcurrentHashMap<>();
 
+  private final boolean paused;
+  private final String mode;
+
+  @Autowired
+  RedisAnalysisAdmission(
+      VisionRedisClient client,
+      VisionProperties properties,
+      @Value("${bottlenote.vision.admission-paused:false}") boolean paused,
+      @Value("${bottlenote.vision.strict-redis-startup:false}") boolean strictStartup) {
+    this(client.template, properties, paused, strictStartup);
+  }
+
   public RedisAnalysisAdmission(StringRedisTemplate redisTemplate, VisionProperties properties) {
+    this(redisTemplate, properties, false, false);
+  }
+
+  RedisAnalysisAdmission(
+      StringRedisTemplate redisTemplate,
+      VisionProperties properties,
+      boolean paused,
+      boolean strictStartup) {
+    this.paused = paused;
+    this.mode = strictStartup ? "strict" : "local";
     this.redisTemplate = redisTemplate;
     this.limits = properties.limits();
   }
 
+  private void checkEnabled() {
+    if (paused) throw new VisionException(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE);
+  }
+
   @Override
   public Admission admit(Long adminId) {
+    checkEnabled();
     Objects.requireNonNull(adminId, "adminId는 필수입니다");
     String token = UUID.randomUUID().toString();
-    Long code =
-        redisTemplate.execute(
+    long code =
+        acquire(
             ADMIT,
-            List.of(SLOTS_KEY, ADMIN_KEY_PREFIX + adminId),
+            List.of(
+                SLOTS_KEY,
+                ADMIN_KEY_PREFIX + adminId,
+                HEALTH_KEY,
+                "bn:vision:{admission}:receipt:" + token),
+            token,
             millis(limits.analysisLease()),
             String.valueOf(limits.maxConcurrentAnalyses()),
             String.valueOf(limits.analysesPerAdmin()),
             millis(limits.adminWindow()),
-            token);
-    if (Objects.requireNonNull(code, "한도 스크립트가 결과를 돌려주지 않았습니다") == GRANTED) {
+            token,
+            mode);
+    RedisAdmissionHealth.check(code);
+    if (code == GRANTED) {
       scheduleRenewal(token);
       return new Admission.Granted(token);
     }

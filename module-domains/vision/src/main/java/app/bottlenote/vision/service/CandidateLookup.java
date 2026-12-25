@@ -1,8 +1,12 @@
 package app.bottlenote.vision.service;
 
+import app.bottlenote.alcohols.exception.AlcoholException;
+import app.bottlenote.alcohols.exception.AlcoholExceptionCode;
 import app.bottlenote.alcohols.facade.AlcoholLabelCandidateFacade;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
 import app.bottlenote.vision.domain.CandidateAlcohol;
+import app.bottlenote.vision.exception.VisionException;
+import app.bottlenote.vision.exception.VisionExceptionCode;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -13,11 +17,17 @@ import org.springframework.stereotype.Component;
 class CandidateLookup {
   private final AlcoholLabelCandidateFacade alcoholLabelCandidateFacade;
 
-  List<CandidateAlcohol> find(List<String> terms, Integer ageYears) {
-    return alcoholLabelCandidateFacade
-        .findLabelCandidates(new AlcoholLabelSearchInfo(terms, ageYears))
-        .stream()
-        .map(CandidateAlcohol::from)
-        .toList();
+  List<CandidateAlcohol> find(List<String> terms, Integer ageYears, boolean streaming) {
+    var query = new AlcoholLabelSearchInfo(terms, ageYears);
+    try {
+      var candidates =
+          streaming
+              ? alcoholLabelCandidateFacade.findFromCatalog(query)
+              : alcoholLabelCandidateFacade.findLabelCandidates(query);
+      return candidates.stream().map(CandidateAlcohol::from).toList();
+    } catch (AlcoholException e) {
+      if (e.getExceptionCode() != AlcoholExceptionCode.ALCOHOL_LOOKUP_UNAVAILABLE) throw e;
+      throw new VisionException(VisionExceptionCode.CANDIDATE_LOOKUP_UNAVAILABLE);
+    }
   }
 }

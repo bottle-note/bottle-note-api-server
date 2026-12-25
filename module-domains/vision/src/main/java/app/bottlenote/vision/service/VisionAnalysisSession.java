@@ -13,6 +13,7 @@ public final class VisionAnalysisSession {
   private static final long PICK_LIMIT = TimeUnit.SECONDS.toNanos(8);
   private static final long TIMEOUT = TimeUnit.SECONDS.toNanos(10);
 
+  private final boolean streaming;
   private final VisionAnalysisObserver observer;
   private final LongSupplier elapsedNanos;
   private final Set<Thread> modelCalls = new HashSet<>();
@@ -25,10 +26,20 @@ public final class VisionAnalysisSession {
   }
 
   static VisionAnalysisSession unlimited() {
-    return new VisionAnalysisSession(VisionAnalysisObserver.NONE, () -> 0L);
+    return new VisionAnalysisSession(VisionAnalysisObserver.NONE, () -> 0L, false);
   }
 
   VisionAnalysisSession(VisionAnalysisObserver observer, LongSupplier elapsedNanos) {
+    this(observer, elapsedNanos, true);
+  }
+
+  boolean streaming() {
+    return streaming;
+  }
+
+  private VisionAnalysisSession(
+      VisionAnalysisObserver observer, LongSupplier elapsedNanos, boolean streaming) {
+    this.streaming = streaming;
     this.observer = observer;
     this.elapsedNanos = elapsedNanos;
   }

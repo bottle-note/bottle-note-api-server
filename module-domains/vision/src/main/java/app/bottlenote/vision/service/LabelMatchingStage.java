@@ -36,7 +36,7 @@ class LabelMatchingStage {
     List<CandidateAlcohol> candidates =
         trace.run(
             VisionStage.CANDIDATE_LOOKUP,
-            () -> candidateLookup.find(search.queryTerms(), ageYears),
+            () -> candidateLookup.find(search.queryTerms(), ageYears, trace.session().streaming()),
             found -> StageOutcome.COMPLETED);
     return trace.run(
         VisionStage.SCORING,

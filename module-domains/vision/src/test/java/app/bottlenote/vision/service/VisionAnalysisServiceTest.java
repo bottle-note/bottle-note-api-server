@@ -76,6 +76,44 @@ class VisionAnalysisServiceTest {
     private final byte[] photo = jpeg(400, 200);
 
     @Test
+    @DisplayName("스트림은 GATE 설정과 캐시 장애에도 사진 판정 없이 라벨에서 판독 불가를 확인하고 한 번 차감한다")
+    void 판독_결과로_사진을_판정한다() {
+      var gated = new VisionPipeline(0.8);
+      gated.gate.judges(PhotoGateChoice.NO_BOTTLE, 0.99);
+      gated.cache.failAccess();
+      gated.reader.reads(new BottleLabel(true, false, "", "", "", "", "", ""));
+      var result =
+          new UserVisionService(admission, gated.service)
+              .analyze(1, photo, VisionAnalysisSession.stream(VisionAnalysisObserver.NONE));
+      assertThat(result.result()).isInstanceOf(VisionAnalysisResult.Unreadable.class);
+      assertThat(stagesOf(result.result())).doesNotContain(VisionStage.PHOTO_GATE);
+      assertThat(gated.gate.callCount()).isZero();
+      assertThat(gated.reader.callCount()).isOne();
+      assertThat(gated.picker.requests()).isEmpty();
+      assertThat(result.quota().used()).isOne();
+    }
+
+    @Test
+    @DisplayName("라벨 판독 후 한도 확인이 실패하면 추가 모델을 호출하지 않고 기존 후보를 보존한다")
+    void 판독_후_한도_장애에서_점수만_생략한다() {
+      pipeline.reader.reads(new BottleLabel(true, true, "GlenAllachie", "", "", "", "", ""));
+      pipeline.catalog.respond(
+          AlcoholLabelSearchInfo.of(List.of("glenallachie")), List.of(EIGHT_FINISH, EIGHT));
+      pipeline.picker.picks(5424L, Map.of(279L, 0.1, 5424L, 0.85));
+      var session =
+          VisionAnalysisSession.stream(
+              stage -> {
+                if (stage == SCORING) admission.failQuota();
+              });
+      var result = userService.analyze(1, photo, session);
+      assertThat(pipeline.picker.requests()).isEmpty();
+      assertThat(result.charged()).isTrue();
+      assertThat(result.quota()).isNull();
+      assertThat(savedAnalysis(result.result()).getCandidateAlcoholIds())
+          .isEqualTo(List.of(279L, 5424L));
+    }
+
+    @Test
     @DisplayName("정렬에 쓴 원점수만 해당 요청에 전달하고 판정 보류나 실패 시에는 전달하지 않는다")
     void 요청별로_정렬_점수를_전달한다() {
       pipeline.reader.reads(new BottleLabel(true, true, "GlenAllachie", "", "", "", "", ""));

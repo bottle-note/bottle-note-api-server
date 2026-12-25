@@ -78,6 +78,7 @@ bottlenote:
       enabled: false
   # Admin 라벨 사진 분석. 수치는 ADR의 미결 값이며 Admin 사용 결과로 정한다
   vision:
+    admission-paused: ${VISION_ADMISSION_PAUSED:false}
     limits:
       max-concurrent-analyses: ${VISION_MAX_CONCURRENT_ANALYSES:2}
       analysis-lease: ${VISION_ANALYSIS_LEASE:2m}
@@ -381,6 +382,15 @@ management:
     web:
       exposure:
         include: health,metrics,prometheus
+
+--- # 한도 기준을 잃고 같은 날 Redis를 다시 기동했다면 다음 한국 자정까지 신규 분석을 막는다
+spring:
+  config:
+    activate:
+      on-profile: dev,prod
+bottlenote:
+  vision:
+    strict-redis-startup: true
 
 --- # VisitorTelemetry 활성 프로파일
 spring:

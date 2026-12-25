@@ -35,11 +35,13 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.connection.RedisStandaloneConfiguration;
 import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ZSetOperations;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
@@ -72,6 +74,110 @@ class RedisVisionStoreIntegrationTest {
   void tearDown() {
     admissions.forEach(RedisAnalysisAdmission::destroy);
     connectionFactory.destroy();
+  }
+
+  @Test
+  @DisplayName("예약은 처리됐지만 응답을 받지 못하면 그 요청의 자리와 횟수만 취소한다")
+  void 예약_응답이_유실되어도_복구한다() {
+    var ok = admission(2, Duration.ofMinutes(1), 100);
+    var kept = ok.reserve(1);
+    ok.charge(kept);
+    var config =
+        properties(
+            new VisionProperties.Limits(2, Duration.ofMinutes(1), 100, Duration.ofDays(1)),
+            Duration.ofDays(1));
+    var lost = new RedisAnalysisAdmission(new LostReplyTemplate(connectionFactory), config);
+    admissions.add(lost);
+    assertThatThrownBy(() -> lost.reserve(1)).isInstanceOf(VisionException.class);
+    assertThatThrownBy(() -> lost.admit(2L)).isInstanceOf(VisionException.class);
+    assertThat(ok.quota(1).pending()).isZero();
+    assertThat(ok.quota(1).used()).isOne();
+    assertThat(redisTemplate.opsForValue().get("bn:vision:{admission}:admin:2")).isEqualTo("0");
+    assertThat(redisTemplate.opsForZSet().range("bn:vision:{admission}:slots", 0, -1))
+        .containsExactly(kept.token());
+    ok.release(kept);
+  }
+
+  private static final class LostReplyTemplate extends StringRedisTemplate {
+    LostReplyTemplate(LettuceConnectionFactory factory) {
+      super(factory);
+    }
+
+    @Override
+    public <T> T execute(RedisScript<T> script, List<String> keys, Object... args) {
+      T response = super.execute(script, keys, args);
+      if (script.getScriptAsString().contains("ZADD"))
+        throw new QueryTimeoutException("예약 처리 후 응답 유실");
+      return response;
+    }
+  }
+
+  @Test
+  @DisplayName("예약 이후 Redis 기준이 바뀌면 모든 Pod의 차감과 신규 분석을 막고 기존 예약은 반납한다")
+  void 공유_한도_손실을_감지한다() {
+    var first = admission(2, Duration.ofMinutes(1), 100);
+    var second = admission(2, Duration.ofMinutes(1), 100);
+    var reservation = first.reserve(1);
+    String health = "bn:vision:{admission}:health";
+    redisTemplate.opsForHash().put(health, "server", "previous");
+    assertThatThrownBy(() -> first.charge(reservation))
+        .isInstanceOfSatisfying(
+            VisionException.class,
+            e ->
+                assertThat(e.getExceptionCode())
+                    .isEqualTo(VisionExceptionCode.ANALYSIS_QUOTA_UNAVAILABLE));
+    first.refundUnsent(reservation);
+    first.release(reservation);
+    assertThatThrownBy(() -> second.reserve(1)).isInstanceOf(VisionException.class);
+    assertThatThrownBy(() -> second.admit(2L)).isInstanceOf(VisionException.class);
+    assertThat(redisTemplate.hasKey("bn:vision:{admission}:slots")).isFalse();
+    redisTemplate.opsForHash().put(health, "until", "0");
+    assertThat(second.quota(1).remaining()).isEqualTo(10);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"evicted", "oom"})
+  @DisplayName("퇴거 수와 OOM 수가 바뀌면 사유를 구분해 차단하고 새 예약을 남기지 않는다")
+  void 한도_위험_원인을_구분한다(String field) {
+    var admission = admission(2, Duration.ofMinutes(1), 100);
+    assertThat(admission.quota(1).remaining()).isEqualTo(10);
+    String key = "bn:vision:{admission}:health";
+    redisTemplate.opsForHash().put(key, field, "-1");
+    assertThatThrownBy(() -> admission.reserve(1)).isInstanceOf(VisionException.class);
+    assertThat(redisTemplate.opsForHash().get(key, "reason"))
+        .isEqualTo(field.equals("oom") ? "-8" : "-7");
+    assertThat(redisTemplate.hasKey("bn:vision:{admission}:slots")).isFalse();
+    assertThat(redisTemplate.hasKey("bn:vision:{admission}:user:1")).isFalse();
+  }
+
+  @Test
+  @DisplayName("기준값이 없고 오늘 Redis를 시작했다면 다음 한국 자정까지 엄격 모드에서 차단한다")
+  void 재기동_직후_기준값을_확인한다() {
+    String key = "bn:vision:{admission}:health";
+    // 한국 정오부터 다음 자정까지의 경계는 실제 테스트 실행 시각과 분리한다.
+    var check =
+        new DefaultRedisScript<>(
+            "local now = tonumber(ARGV[1])\n" + RedisAdmissionHealth.guard(2) + "return 1",
+            Long.class);
+    List<String> keys = List.of("unused1", "unused2", key);
+    assertThat(redisTemplate.execute(check, keys, "10800000", "strict")).isEqualTo(-6L);
+    assertThat(redisTemplate.execute(check, keys, "53999999", "strict")).isEqualTo(-6L);
+    assertThat(redisTemplate.execute(check, keys, "54000000", "strict")).isEqualTo(1L);
+  }
+
+  @Test
+  @DisplayName("비상 중지 설정은 Redis에 자리를 잡지 않고 신규 분석만 거절한다")
+  void 비상_중지_시_예약하지_않는다() {
+    var config =
+        properties(
+            new VisionProperties.Limits(2, Duration.ofMinutes(2), 100, Duration.ofDays(1)),
+            Duration.ofDays(1));
+    var paused = new RedisAnalysisAdmission(redisTemplate, config, true, false);
+    admissions.add(paused);
+    assertThatThrownBy(() -> paused.reserve(1)).isInstanceOf(VisionException.class);
+    assertThatThrownBy(() -> paused.admit(2L)).isInstanceOf(VisionException.class);
+    assertThat(redisTemplate.hasKey("bn:vision:{admission}:slots")).isFalse();
+    assertThat(paused.quota(1).remaining()).isEqualTo(10);
   }
 
   @Test

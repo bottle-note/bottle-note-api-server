@@ -10,12 +10,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Primary;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Repository;
 
 /** 판독 결과를 JSON으로 Redis에 보관한다. 읽을 수 없거나 필수 값이 빠진 값은 없는 것으로 보고 다시 판독한다. */
 @Slf4j
 @Repository
+@Primary
 public class RedisLabelReadingCache implements LabelReadingCache {
   private static final String KEY_PREFIX = "bn:vision:label:";
 
