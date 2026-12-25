@@ -3,6 +3,7 @@ package app.bottlenote.alcohols.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import app.bottlenote.alcohols.domain.AlcoholLabelCandidateRepository;
+import app.bottlenote.alcohols.domain.AlcoholLabelCatalogSource;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelCandidateItem;
 import app.bottlenote.alcohols.facade.payload.AlcoholLabelSearchInfo;
 import java.util.List;
@@ -16,7 +17,7 @@ class DefaultAlcoholLabelCandidateFacadeTest {
 
   private final RecordingRepository repository = new RecordingRepository();
   private final DefaultAlcoholLabelCandidateFacade facade =
-      new DefaultAlcoholLabelCandidateFacade(repository);
+      new DefaultAlcoholLabelCandidateFacade(repository, new AlcoholLabelCatalog(repository));
 
   @Test
   @DisplayName("조회 조건의 검색어와 숙성 연수를 그대로 저장소에 넘기고 결과를 돌려준다")
@@ -33,7 +34,18 @@ class DefaultAlcoholLabelCandidateFacadeTest {
     assertThat(repository.ageYears).isEqualTo(12);
   }
 
-  private static final class RecordingRepository implements AlcoholLabelCandidateRepository {
+  private static final class RecordingRepository
+      implements AlcoholLabelCandidateRepository, AlcoholLabelCatalogSource {
+    @Override
+    public Data load(int limit) {
+      return new Data(true, true, result);
+    }
+
+    @Override
+    public List<AlcoholLabelCandidateItem> find(AlcoholLabelSearchInfo query) {
+      return findLabelCandidates(query.terms(), query.ageYears());
+    }
+
     private List<AlcoholLabelCandidateItem> result = List.of();
     private List<String> terms;
     private Integer ageYears;

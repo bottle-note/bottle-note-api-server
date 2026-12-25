@@ -242,6 +242,10 @@ curation:
     enabled: ${CURATION_SPEC_SYNC_ENABLED:true}
 
 alcohol:
+  label-catalog:
+    # 끄면 스트림은 Pod당 한 건으로 제한한 직접 SQL 조회만 사용한다.
+    enabled: ${ALCOHOL_LABEL_CATALOG_ENABLED:true}
+    redis-container-mib: ${ALCOHOL_LABEL_REDIS_CONTAINER_MIB:512}
   lookup:
     local-cache:
       enabled: ${ALCOHOL_LOOKUP_LOCAL_CACHE_ENABLED:true}

@@ -16,6 +16,7 @@ import app.bottlenote.alcohols.dto.response.AdminAlcoholMergeLogResponse;
 import app.bottlenote.alcohols.dto.response.AdminAlcoholMergePreviewResponse;
 import app.bottlenote.alcohols.dto.response.AdminAlcoholMergePreviewResponse.AlcoholItem;
 import app.bottlenote.alcohols.dto.response.AdminAlcoholMergePreviewResponse.DuplicateItem;
+import app.bottlenote.alcohols.event.payload.AlcoholLabelCatalogChangedEvent;
 import app.bottlenote.alcohols.exception.AlcoholException;
 import app.bottlenote.global.data.response.GlobalResponse;
 import app.bottlenote.global.dto.response.AdminResultResponse;
@@ -27,6 +28,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -37,6 +39,7 @@ import org.springframework.transaction.interceptor.TransactionAspectSupport;
 @RequiredArgsConstructor
 public class AdminAlcoholMergeService {
 
+  private final ApplicationEventPublisher eventPublisher;
   private final AlcoholMergeRepository alcoholMergeRepository;
   private final List<AlcoholMergeHandler> mergeHandlers;
 
@@ -51,6 +54,7 @@ public class AdminAlcoholMergeService {
   @Transactional
   public AdminResultResponse merge(AdminAlcoholMergeRequest request) {
     execute(request);
+    eventPublisher.publishEvent(new AlcoholLabelCatalogChangedEvent());
     return AdminResultResponse.of(ALCOHOL_MERGED, request.baseAlcoholId());
   }
 

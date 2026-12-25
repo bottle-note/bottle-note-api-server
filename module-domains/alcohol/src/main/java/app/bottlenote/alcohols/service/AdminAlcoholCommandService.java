@@ -21,6 +21,7 @@ import app.bottlenote.alcohols.domain.Region;
 import app.bottlenote.alcohols.domain.RegionRepository;
 import app.bottlenote.alcohols.domain.TastingTagRepository;
 import app.bottlenote.alcohols.dto.request.AdminAlcoholUpsertRequest;
+import app.bottlenote.alcohols.event.payload.AlcoholLabelCatalogChangedEvent;
 import app.bottlenote.alcohols.exception.AlcoholException;
 import app.bottlenote.common.file.event.payload.ImageResourceActivatedEvent;
 import app.bottlenote.common.file.event.payload.ImageResourceInvalidatedEvent;
@@ -84,6 +85,7 @@ public class AdminAlcoholCommandService {
     }
     publishImageActivatedEvent(request.imageUrl(), saved.getId());
 
+    eventPublisher.publishEvent(new AlcoholLabelCatalogChangedEvent());
     return AdminResultResponse.of(ALCOHOL_CREATED, saved.getId());
   }
 
@@ -139,6 +141,7 @@ public class AdminAlcoholCommandService {
       handleImageChange(oldImageUrl, effectiveImageUrl, alcoholId);
     }
 
+    eventPublisher.publishEvent(new AlcoholLabelCatalogChangedEvent());
     return AdminResultResponse.of(ALCOHOL_UPDATED, alcoholId);
   }
 
@@ -159,6 +162,7 @@ public class AdminAlcoholCommandService {
         .forEach(guard -> guard.verifyDeletable(alcoholId));
 
     alcohol.delete();
+    eventPublisher.publishEvent(new AlcoholLabelCatalogChangedEvent());
     return AdminResultResponse.of(ALCOHOL_DELETED, alcoholId);
   }
 

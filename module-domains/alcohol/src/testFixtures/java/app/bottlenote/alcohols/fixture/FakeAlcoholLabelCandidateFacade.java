@@ -38,4 +38,9 @@ public class FakeAlcoholLabelCandidateFacade implements AlcoholLabelCandidateFac
     queries.add(query);
     return responses.getOrDefault(query, List.of());
   }
+
+  @Override
+  public List<AlcoholLabelCandidateItem> findFromCatalog(AlcoholLabelSearchInfo query) {
+    return findLabelCandidates(query);
+  }
 }
