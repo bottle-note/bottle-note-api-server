@@ -24,6 +24,7 @@ import app.bottlenote.alcohols.dto.response.AdminAlcoholBulkRowItem;
 import app.bottlenote.alcohols.dto.response.AdminAlcoholBulkValidateResponse;
 import app.bottlenote.alcohols.dto.response.AlcoholBulkCategoryItem;
 import app.bottlenote.alcohols.dto.response.AlcoholBulkReferenceItem;
+import app.bottlenote.alcohols.event.payload.AlcoholLabelCatalogChangedEvent;
 import app.bottlenote.alcohols.exception.AlcoholException;
 import app.bottlenote.alcohols.exception.AlcoholExceptionCode;
 import app.bottlenote.common.file.event.payload.ImageResourceActivatedEvent;
@@ -111,6 +112,7 @@ public class DefaultAdminAlcoholBulkService implements AdminAlcoholBulkService {
       }
       created.add(new CreatedRow(row.clientRowId(), saved.getId()));
     }
+    eventPublisher.publishEvent(new AlcoholLabelCatalogChangedEvent());
     return new AdminAlcoholBulkCreateResponse(created.size(), List.copyOf(created), validation);
   }
 

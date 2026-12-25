@@ -13,4 +13,7 @@ public interface AlcoholLabelCandidateFacade {
 
   /** 삭제되지 않은 주류 중 검색어와 숙성 연수 조건에 맞는 후보를 조회한다. */
   List<AlcoholLabelCandidateItem> findLabelCandidates(AlcoholLabelSearchInfo query);
+
+  /** 최근에 검증한 검색 사전을 사용한다. 사전과 원본 조회가 모두 불가능하면 예외를 던진다. */
+  List<AlcoholLabelCandidateItem> findFromCatalog(AlcoholLabelSearchInfo query);
 }

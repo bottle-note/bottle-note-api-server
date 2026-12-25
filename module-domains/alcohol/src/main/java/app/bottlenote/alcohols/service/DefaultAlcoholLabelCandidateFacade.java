@@ -8,6 +8,7 @@ import app.bottlenote.common.annotation.FacadeService;
 import java.util.List;
 import java.util.Objects;
 import lombok.RequiredArgsConstructor;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 @FacadeService
@@ -16,6 +17,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class DefaultAlcoholLabelCandidateFacade implements AlcoholLabelCandidateFacade {
 
   private final AlcoholLabelCandidateRepository alcoholLabelCandidateRepository;
+  private final AlcoholLabelCatalog catalog;
+
+  @Override
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  public List<AlcoholLabelCandidateItem> findFromCatalog(AlcoholLabelSearchInfo query) {
+    return catalog.find(Objects.requireNonNull(query));
+  }
 
   @Override
   public List<AlcoholLabelCandidateItem> findLabelCandidates(AlcoholLabelSearchInfo query) {
