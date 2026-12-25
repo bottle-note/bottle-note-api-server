@@ -19,13 +19,28 @@ import java.util.function.Supplier;
 /** 분석 한 번의 단계 결과와 소요 시간을 모은다. 요청마다 새로 만들며 다른 분석과 공유하지 않는다. */
 final class AnalysisTrace {
   private final Runnable beforeSend;
+  private final VisionAnalysisSession session;
 
   AnalysisTrace() {
-    this(() -> {});
+    this(() -> {}, VisionAnalysisSession.unlimited());
   }
 
-  AnalysisTrace(Runnable beforeSend) {
+  AnalysisTrace(Runnable beforeSend, VisionAnalysisSession session) {
     this.beforeSend = beforeSend;
+    this.session = session;
+  }
+
+  VisionAnalysisSession session() {
+    return session;
+  }
+
+  void start(VisionStage stage) {
+    session.check();
+    session.observer().onStageStarted(stage);
+  }
+
+  void ranked(CandidatePick.Picked picked) {
+    session.observer().onCandidatesRanked(picked.probabilities());
   }
 
   Runnable beforeSend() {
@@ -43,8 +58,10 @@ final class AnalysisTrace {
 
   /** 단계를 실행하고 결과에서 정한 단계 결과와 소요 시간을 기록한다. */
   <T> T run(VisionStage stage, Supplier<T> work, Function<T, StageOutcome> outcome) {
+    start(stage);
     long started = System.nanoTime();
     T result = work.get();
+    session.check();
     record(stage, outcome.apply(result), elapsedSince(started));
     return result;
   }

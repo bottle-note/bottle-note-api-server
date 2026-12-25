@@ -18,6 +18,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.lang.NonNull;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
 import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -28,6 +29,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
   public static final String AUTHORIZATION_HEADER = "Authorization";
   public static final String BEARER_PREFIX = "Bearer ";
 
+  private final RequestAttributeSecurityContextRepository requestContext =
+      new RequestAttributeSecurityContextRepository();
   private final JwtAuthenticationManager jwtAuthenticationManager;
   private final SecurityPolicyRegistry securityPolicyRegistry;
 
@@ -89,6 +92,10 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
       request.setAttribute("exception", e);
     }
     filterChain.doFilter(request, response);
+    // 비동기 응답의 재디스패치도 최초 요청과 같은 인증으로 인가를 검사한다.
+    if (request.isAsyncStarted()) {
+      requestContext.saveContext(SecurityContextHolder.getContext(), request, response);
+    }
   }
 
   /** Authorization 헤더에서 토큰을 추출하는 메서드. */

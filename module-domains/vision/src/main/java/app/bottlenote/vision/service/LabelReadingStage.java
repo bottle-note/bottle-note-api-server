@@ -99,13 +99,22 @@ class LabelReadingStage {
 
   private Optional<VisionOutcome> judge(NormalizedPhoto photo, AnalysisTrace trace) {
     PhotoGateVerdict verdict =
-        trace.run(
-            VisionStage.PHOTO_GATE,
-            () -> photoGate.judge(photo.toInputImage(), trace.beforeSend()),
-            this::gateOutcome);
+        trace.run(VisionStage.PHOTO_GATE, () -> judgePhoto(photo, trace), this::gateOutcome);
     trace.gate(verdict);
     trace.llm(VisionStage.PHOTO_GATE, verdict.exchange(), verdict.usage());
     return stopOutcome(verdict);
+  }
+
+  private PhotoGateVerdict judgePhoto(NormalizedPhoto photo, AnalysisTrace trace) {
+    return trace
+        .session()
+        .callModel(() -> photoGate.judge(photo.toInputImage(), trace.beforeSend()));
+  }
+
+  private LabelReading readPhoto(NormalizedPhoto photo, AnalysisTrace trace) {
+    return trace
+        .session()
+        .callModel(() -> labelReader.read(photo.toInputImage(), trace.beforeSend()));
   }
 
   private StageOutcome gateOutcome(PhotoGateVerdict verdict) {
@@ -119,14 +128,14 @@ class LabelReadingStage {
 
   private Result readWithGateAlongside(
       NormalizedPhoto photo, LabelCacheKey key, AnalysisTrace trace) {
+    // 병렬 경로도 호출 스레드에서 판독 시작을 한 번만 알린다.
+    trace.start(VisionStage.LABEL_READING);
     CompletableFuture<Timed<PhotoGateVerdict>> gate =
         CompletableFuture.supplyAsync(
-            withCallerContext(
-                () -> Timed.of(() -> photoGate.judge(photo.toInputImage(), trace.beforeSend()))),
-            photoGateExecutor);
+            withCallerContext(() -> Timed.of(() -> judgePhoto(photo, trace))), photoGateExecutor);
     Timed<LabelReading> reading;
     try {
-      reading = Timed.of(() -> labelReader.read(photo.toInputImage(), trace.beforeSend()));
+      reading = Timed.of(() -> readPhoto(photo, trace));
     } catch (RuntimeException | Error failure) {
       // 병렬 판정이 끝나기 전에 예약을 반납하지 않는다.
       gate.handle((result, error) -> null).join();
@@ -221,12 +230,13 @@ class LabelReadingStage {
     LabelReading reading =
         trace.run(
             VisionStage.LABEL_READING,
-            () -> labelReader.read(photo.toInputImage(), trace.beforeSend()),
+            () -> readPhoto(photo, trace),
             LabelReadingStage::readingOutcome);
     return toResult(reading, key, trace);
   }
 
   private Result toResult(LabelReading reading, LabelCacheKey key, AnalysisTrace trace) {
+    trace.session().check();
     trace.llm(VisionStage.LABEL_READING, exchangeOf(reading), usageOf(reading));
     return switch (reading) {
       case LabelReading.Failed failed -> {

@@ -29,6 +29,8 @@ public enum VisionExceptionCode implements ExceptionCode {
   ANALYSIS_PENDING(HttpStatus.TOO_MANY_REQUESTS, "분석 중인 사진이 있어요. 결과를 확인한 뒤 다시 시도해 주세요."),
   ANALYSIS_QUOTA_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "사용 횟수를 확인할 수 없어요. 잠시 후 다시 확인해 주세요."),
 
+  ANALYSIS_TIMEOUT(HttpStatus.GATEWAY_TIMEOUT, "사진 분석 시간이 초과됐어요. 남은 횟수를 확인해 주세요."),
+
   // 모델 호출 실패
   LABEL_READER_NOT_CONFIGURED(HttpStatus.SERVICE_UNAVAILABLE, "라벨 판독 모델이 설정되지 않았습니다."),
   LABEL_READER_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "라벨 판독 모델을 일시적으로 호출할 수 없습니다."),

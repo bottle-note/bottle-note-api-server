@@ -35,6 +35,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -131,6 +132,35 @@ class VisionAnalysisPipelineIntegrationTest extends VisionDatabaseTestSupport {
     connectionFactory.destroy();
     jdbcTemplate.update("DELETE FROM vision_registration_requests");
     jdbcTemplate.update("DELETE FROM vision_analyses");
+  }
+
+  @Test
+  @DisplayName("캐시 적중으로 모델을 건너뛴 요청이 차감 중 만료되면 저장을 롤백하고 사진과 차감을 복구한다")
+  void 커밋_전_만료를_복구한다() {
+    reader.reads(LABEL);
+    var first = analyze();
+    var clock = new AtomicLong();
+    var session = new VisionAnalysisSession(VisionAnalysisObserver.NONE, clock::get);
+    var limit =
+        new FakeUserAnalysisAdmission() {
+          @Override
+          public void charge(Reservation reservation) {
+            super.charge(reservation);
+            clock.set(TimeUnit.SECONDS.toNanos(10));
+          }
+        };
+    var userService = new UserVisionService(limit, service);
+    assertThatThrownBy(() -> userService.analyze(1, heic(), session))
+        .isInstanceOfSatisfying(
+            VisionException.class,
+            e -> assertThat(e.getExceptionCode()).isEqualTo(VisionExceptionCode.ANALYSIS_TIMEOUT));
+    assertThat(reader.callCount()).isOne();
+    assertThat(jdbcTemplate.queryForList("SELECT id FROM vision_analyses", Long.class))
+        .containsExactly(first.report().analysisId());
+    assertThat(storage.count()).isOne();
+    assertThat(session.charged()).isFalse();
+    assertThat(userService.quota(1).remaining()).isEqualTo(10);
+    assertThat(userService.quota(1).pending()).isZero();
   }
 
   @Test

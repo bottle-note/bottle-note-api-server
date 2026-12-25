@@ -31,6 +31,42 @@ class UserVisionOpenApiContractIntegrationTest extends OpenApiSpecTestSupport {
   private String jwtSecret;
 
   @Test
+  @DisplayName("분석 스트림의 인증, 파일, 이벤트, 후보 원점수와 사전 오류를 문서화한다")
+  void 스트림_계약을_문서화한다() {
+    var spec = fetchSpec();
+    var op = spec.at("/paths/~1api~1v1~1vision~1analyses~1stream/post");
+    assertThat(op.at("/security/0").has("bearerAuth")).isTrue();
+    var request = resolve(spec, op.at("/requestBody/content/multipart~1form-data/schema"));
+    assertThat(request.at("/properties/photo/format").asText()).isEqualTo("binary");
+    assertThat(request.at("/required/0").asText()).isEqualTo("photo");
+    assertThat(op.at("/responses/200/content/text~1event-stream/schema/type").asText())
+        .isEqualTo("string");
+    assertThat(op.path("description").asText())
+        .contains(
+            "CHECKING_PHOTO",
+            "READING_LABEL",
+            "MATCHING",
+            "FINALIZING",
+            "completed",
+            "error",
+            "decisionScore",
+            "8초",
+            "10초",
+            "ANALYSIS_TIMEOUT",
+            "meta.charged");
+    var completed = spec.at("/components/schemas/UserVisionStreamResponse");
+    var candidate = resolve(spec, completed.at("/properties/candidates/items"));
+    assertThat(candidate.at("/properties/decisionScore/type"))
+        .anyMatch(node -> "number".equals(node.asText()))
+        .anyMatch(node -> "null".equals(node.asText()));
+    var legacy = spec.at("/components/schemas/UserVisionAnalysisResponse");
+    assertThat(propertyNamesOf(resolve(spec, legacy.at("/properties/candidates/items"))))
+        .containsExactlyInAnyOrder("alcoholId", "korName", "engName", "imageUrl", "age");
+    assertVisionExample(op, VisionExceptionCode.PHOTO_REQUIRED, false);
+    assertVisionExample(op, VisionExceptionCode.PHOTO_TOO_LARGE, false);
+  }
+
+  @Test
   @DisplayName("두 요청에 인증을 요구하고 사진 한 장과 사용자용 결과만 문서화한다")
   void 사용자_계약을_문서화한다() {
     var spec = fetchSpec();

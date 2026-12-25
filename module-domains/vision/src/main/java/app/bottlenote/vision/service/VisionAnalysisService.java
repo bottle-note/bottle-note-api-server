@@ -78,9 +78,12 @@ public class VisionAnalysisService {
       case PreprocessResult.Rejected rejected ->
           new VisionAnalysisResult.Failed(
               trace.report(), VisionStage.PREPROCESS, rejected.reason());
-      case PreprocessResult.Accepted accepted ->
-          visionAnalysisRecordService.record(
-              accepted.photo(), conclude(accepted.photo(), trace), beforeCommit);
+      case PreprocessResult.Accepted accepted -> {
+        var result = conclude(accepted.photo(), trace);
+        trace.start(VisionStage.RECORD);
+        yield visionAnalysisRecordService.record(
+            accepted.photo(), result, beforeCommit, trace.session());
+      }
     };
   }
 
