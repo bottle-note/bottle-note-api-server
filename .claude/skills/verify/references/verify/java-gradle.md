@@ -34,10 +34,12 @@ checkout 로그는 필요한 구간만 읽고 민감한 값을 마스킹한다. 
 `ci_pipeline.yml`은 main 대상 PR, main push, workflow_dispatch에 반응한다. 일반 feature branch push만으로 이 CI가 생긴다고 가정하지 않는다.
 
 - `prepare`: 메타데이터를 수집한다.
-- `unit-tests`: `./gradlew unit_test`와 `./gradlew :bottlenote-batch:batch_test --tests "app.batch.bottlenote.job.popularity.*"`를 실행한다.
+- `release-pipeline-tests`는 CI와 개발 배포 흐름, 릴리즈 스크립트, 공통 블록 해시를 검증한다.
+- `unit-tests`는 `./gradlew unit_test`와 배치의 인기도 테스트 및 `BatchApplicationContextTest`를 실행한다.
 - `rule-tests`: `./gradlew check_rule_test`를 실행한다.
 - `integration-tests`: product(`integration_test`)와 product-admin(`admin_integration_test`) matrix를 병렬로 실행한다. 두 태스크 모두 product 모듈 테스트이며, product-admin은 product로 옮긴 admin API 통합 테스트다. 표시 이름은 조회된 job 이름을 사용한다.
-- `product-ci-final-build`: 위 테스트 jobs에 의존하며 `./gradlew build -x test --build-cache --parallel`을 실행한다. 이름과 달리 명령은 전체 빌드다.
+- `build`는 테스트와 병렬로 `./gradlew build -x test --build-cache --parallel`을 실행한다. main push 또는 main에서 수동으로 실행한 CI는 개발 배포용 `api-jar-<전체 SHA>`를 올린다.
+- `product-ci-final-build`는 준비, 릴리즈 검증, 단위·규칙·통합 테스트, 빌드 결과를 판정한다. 하나라도 실패하거나 취소·생략되면 통과하지 않는다. PR과 핫픽스에서는 영문 검사명을 유지한다.
 - `test-report`: 실패 시에도 JUnit 리포트를 발행한다. 성공했다고 테스트가 모두 통과한 것은 아니다.
 
 이 목록은 workflow의 검증 구성이다. 브랜치 보호·ruleset의 required checks와 같다고 가정하지 말고 PR의 required checks를 별도로 조회한다. 설정을 확인할 권한이 없으면 required 목록은 미확인으로 보고한다. 필요한 job 또는 테스트 step이 skipped·missing이면 CI 검증 완료로 처리하지 않는다.
