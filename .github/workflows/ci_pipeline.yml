@@ -1,233 +1,27 @@
 name: ci pipeline
+run-name: ${{ github.event_name == 'push' && 'JAR 전달 검증 · x64 빌드' || 'JAR 전달 검증 · ARM64 수신' }}
 
+# test/ci-jar-handoff 브랜치에서만 두 실행 사이의 JAR 전달을 검증한다.
 on:
-  workflow_dispatch:
-  pull_request:
-    branches:
-      - main
   push:
-    branches:
-      - main
+    branches: [test/ci-jar-handoff]
+  workflow_dispatch:
+    inputs:
+      jar_run_id:
+        description: 같은 커밋의 x64 빌드 실행 ID
+        type: string
+        required: true
 
-concurrency:
-  group: "ci-${{ github.head_ref || github.ref }}"
-  cancel-in-progress: true
+permissions:
+  contents: read
 
-# 퍼블릭 레포의 표준 러너는 4 vCPU / 16GB다. 워커와 힙을 그 사양에 맞춘다.
 env:
   GRADLE_OPTS: "-Dorg.gradle.daemon=false -Dorg.gradle.parallel=true -Dorg.gradle.workers.max=4"
 
 jobs:
-  # 이번 실행의 메타 정보를 정리하고 검증 잡들의 분기점 역할을 한다. 빌드는 각 잡이 직접 수행한다.
-  prepare:
-    # 핫픽스 후보 검증은 배포 당시의 영문 검사명을 사용한다.
-    name: ${{ startsWith(github.head_ref || github.ref_name, 'hotfix/') && 'prepare' || '검증 준비' }}
-    timeout-minutes: 5
-    runs-on: ubuntu-latest
-    outputs:
-      branch: ${{ steps.meta.outputs.branch }}
-      sha: ${{ steps.meta.outputs.sha }}
-    steps:
-      - name: 검증 대상 정보 수집
-        id: meta
-        env:
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          EVENT: ${{ github.event_name }}
-          ACTOR: ${{ github.actor }}
-        run: |
-          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
-          echo "sha=${SHA}" >> "$GITHUB_OUTPUT"
-
-          {
-            echo "### CI 대상"
-            echo ""
-            echo "| 항목 | 값 |"
-            echo "| --- | --- |"
-            echo "| 브랜치 | \`${BRANCH}\` |"
-            echo "| 커밋 | \`${SHA}\` |"
-            echo "| 이벤트 | \`${EVENT}\` |"
-            echo "| 실행자 | \`${ACTOR}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  release-pipeline-tests:
-    name: 릴리즈 스크립트 검증
-    needs: prepare
-    timeout-minutes: 5
-    runs-on: ubuntu-latest
-    steps:
-      - name: 소스 코드 가져오기
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-
-      - name: CI와 개발 배포 흐름 검증
-        run: python3 .github/scripts/test_ci_workflows.py
-
-      - name: 릴리즈 스크립트 테스트 및 공통 코드 검증
-        run: |
-          python3 .github/scripts/test_seal_deployed_source.py
-          bash .github/scripts/verify_pipeline_blocks.sh
-
-  unit-tests:
-    name: ${{ startsWith(github.head_ref || github.ref_name, 'hotfix/') && 'unit-tests' || '단위 테스트 및 배치 검증' }}
-    needs: prepare
-    timeout-minutes: 15
-    runs-on: ubuntu-latest
-    steps:
-      - name: 소스 코드 가져오기
-        uses: actions/checkout@v7
-        with:
-          submodules: true
-          token: ${{ secrets.GIT_ACCESS_TOKEN }}
-
-      - name: JDK 설정
-        uses: actions/setup-java@v5
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Gradle 캐시 복원
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.gradle/caches
-          key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-gradle-
-
-      - name: 단위 테스트 실행
-        run: ./gradlew unit_test
-
-      # batch 모듈은 unit_test가 꺼져 있고 batch_test로 분리되어 있다.
-      # 인기도 관측과 Batch 컨텍스트 조립을 PR 단계에서 함께 검사한다(MySQL Testcontainers 필요).
-      - name: 인기도 배치 및 애플리케이션 컨텍스트 테스트 실행
-        run: ./gradlew :bottlenote-batch:batch_test --tests "app.batch.bottlenote.job.popularity.*" --tests "app.batch.bottlenote.BatchApplicationContextTest"
-
-      - name: 테스트 결과 업로드
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: unit-test-results-${{ github.run_number }}
-          path: |
-            */build/reports/tests/unit_test/
-            module-domains/*/build/reports/tests/unit_test/
-            module-shared/*/build/reports/tests/unit_test/
-            */build/test-results/unit_test/
-            module-domains/*/build/test-results/unit_test/
-            module-shared/*/build/test-results/unit_test/
-            */build/reports/tests/batch_test/
-            module-domains/*/build/reports/tests/batch_test/
-            module-shared/*/build/reports/tests/batch_test/
-            */build/test-results/batch_test/
-            module-domains/*/build/test-results/batch_test/
-            module-shared/*/build/test-results/batch_test/
-
-  rule-tests:
-    name: ${{ startsWith(github.head_ref || github.ref_name, 'hotfix/') && 'rule-tests' || '아키텍처 규칙 검증' }}
-    needs: prepare
-    timeout-minutes: 10
-    runs-on: ubuntu-latest
-    steps:
-      - name: 소스 코드 가져오기
-        uses: actions/checkout@v7
-        with:
-          submodules: true
-          token: ${{ secrets.GIT_ACCESS_TOKEN }}
-
-      - name: JDK 설정
-        uses: actions/setup-java@v5
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Gradle 캐시 복원
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.gradle/caches
-          key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-gradle-
-
-      - name: 아키텍처 규칙 테스트 실행
-        run: ./gradlew check_rule_test
-
-      - name: 테스트 결과 업로드
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: rule-test-results-${{ github.run_number }}
-          path: |
-            */build/reports/tests/check_rule_test/
-            module-domains/*/build/reports/tests/check_rule_test/
-            module-shared/*/build/reports/tests/check_rule_test/
-            */build/test-results/check_rule_test/
-            module-domains/*/build/test-results/check_rule_test/
-            module-shared/*/build/test-results/check_rule_test/
-
-  integration-tests:
-    name: ${{ matrix.name == 'product-admin' && '관리자 API' || '서비스 API' }} 통합 테스트
-    needs: prepare
-    timeout-minutes: 20
-    runs-on: ubuntu-latest
-    strategy:
-      # 실행 분이 무료인 퍼블릭 레포다. 한쪽이 깨져도 나머지 결과를 끝까지 받는다.
-      fail-fast: false
-      # admin API는 product 앱에 흡수되었다. 이식한 admin 통합 테스트는 admin_integration 태그를 유지하고
-      # product 모듈의 admin_integration_test로 따로 돌려 두 테스트 묶음을 병렬로 실행한다.
-      matrix:
-        include:
-          - name: product
-            task: integration_test
-          - name: product-admin
-            task: admin_integration_test
-    services:
-      docker:
-        image: docker:24.0
-        options: --privileged
-        ports:
-          - 1234:1234
-        env:
-          DOCKER_TLS_CERTDIR: ""
-    steps:
-      - name: 소스 코드 가져오기
-        uses: actions/checkout@v7
-        with:
-          submodules: true
-          token: ${{ secrets.GIT_ACCESS_TOKEN }}
-
-      - name: JDK 설정
-        uses: actions/setup-java@v5
-        with:
-          java-version: '21'
-          distribution: 'temurin'
-
-      - name: Gradle 캐시 복원
-        uses: actions/cache/restore@v6
-        with:
-          path: ~/.gradle/caches
-          key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ github.sha }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-gradle-
-
-      - name: 통합 테스트 실행
-        run: ./gradlew ${{ matrix.task }}
-
-      - name: 테스트 결과 업로드
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ matrix.name }}-integration-test-results-${{ github.run_number }}
-          path: |
-            */build/reports/tests/${{ matrix.task }}/
-            module-domains/*/build/reports/tests/${{ matrix.task }}/
-            module-shared/*/build/reports/tests/${{ matrix.task }}/
-            */build/test-results/${{ matrix.task }}/
-            module-domains/*/build/test-results/${{ matrix.task }}/
-            module-shared/*/build/test-results/${{ matrix.task }}/
-
   build:
     name: 빌드 검증
-    needs: prepare
+    if: github.event_name == 'push' && github.ref == 'refs/heads/test/ci-jar-handoff'
     timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
@@ -257,7 +51,6 @@ jobs:
         run: ./gradlew build -x test --build-cache --parallel
 
       - name: 개발 배포용 API JAR 업로드
-        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v7
         with:
           name: api-jar-${{ github.sha }}
@@ -267,60 +60,71 @@ jobs:
           retention-days: 1
           overwrite: true
 
-      # 의존성 제출은 동일한 커밋의 캐시만 사용하므로 빌드 잡에서 SHA별로 저장한다.
-      - name: Gradle 캐시 저장
-        uses: actions/cache/save@v6
-        with:
-          path: ~/.gradle/caches
-          key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ github.sha }}
-
-  product-ci-final-build:
-    # main PR의 필수 검사와 핫픽스 검증은 이 영문 검사명을 참조한다.
-    name: ${{ (github.event_name == 'pull_request' || startsWith(github.ref_name, 'hotfix/')) && 'product-ci-final-build' || '최종 결과 판정' }}
-    needs: [ prepare, release-pipeline-tests, unit-tests, rule-tests, integration-tests, build ]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    permissions: {}
-    steps:
-      - name: 필수 검사 결과 확인
-        env:
-          RESULTS: ${{ toJSON(needs) }}
-        shell: python3 {0}
-        run: |
-          import json
-          import os
-          import sys
-
-          jobs = json.loads(os.environ['RESULTS'])
-          for name, job in jobs.items():
-              print(f"{name}: {job['result']}")
-          if not jobs or any(job['result'] != 'success' for job in jobs.values()):
-              sys.exit('필수 검사 중 성공하지 못한 작업이 있습니다.')
-
-  # 테스트 리포트 발행은 빌드와 별개 관심사다. 테스트가 실패했을 때야말로 리포트가 필요하므로
-  # 검증 잡의 성패와 무관하게(if: always) 실행한다.
-  test-report:
-    name: 테스트 결과 보고
-    needs: [ unit-tests, rule-tests, integration-tests ]
-    if: always()
+  verify-jar:
+    name: ARM64에서 다른 실행의 API JAR 검증
+    needs: build
+    if: >-
+      !cancelled() && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/test/ci-jar-handoff' && needs.build.result == 'skipped'
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
-    runs-on: ubuntu-latest
     permissions:
-      checks: write
       contents: read
-      pull-requests: write
+      actions: read
+    env:
+      DEPLOY_SHA: ${{ github.sha }}
+      JAR_RUN_ID: ${{ inputs.jar_run_id }}
     steps:
-      # 아티팩트 이름은 `{종류}-test-results-{run_number}` 형식이라 접미사까지 받는 패턴이 필요하다.
-      - name: 전체 테스트 결과 다운로드
+      - name: 배포 대상 커밋 가져오기
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ env.DEPLOY_SHA }}
+          persist-credentials: false
+
+      - name: JAR을 만든 실행의 브랜치와 SHA 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$JAR_RUN_ID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$JAR_RUN_ID" |
+            jq -e --arg sha "$DEPLOY_SHA" --arg branch "$GITHUB_REF_NAME" '
+              .head_sha == $sha and .head_branch == $branch and .event == "push" and
+              .path == ".github/workflows/ci_pipeline.yml" and .conclusion == "success"'
+
+      - name: 배포 대상 커밋 확인 및 이미지 태그 생성
+        id: versions
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$DEPLOY_SHA" ]]; then
+            echo "::error::체크아웃한 커밋과 배포 대상 커밋이 다릅니다."
+            exit 1
+          fi
+          echo "api-image-tag=api_${DEPLOY_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: 배포 대상 커밋의 API JAR 다운로드
         uses: actions/download-artifact@v8
         with:
-          pattern: '*-test-results-*'
-          merge-multiple: true
-          path: test-results
+          github-token: ${{ github.token }}
+          run-id: ${{ env.JAR_RUN_ID }}
+          name: api-jar-${{ env.DEPLOY_SHA }}
+          path: bottlenote-api/build/libs/
+          digest-mismatch: error
 
-      - name: JUnit 테스트 보고서 게시
-        uses: mikepenz/action-junit-report@v6
+      - name: JDK 설정
+        uses: actions/setup-java@v5
         with:
-          report_paths: 'test-results/**/TEST-*.xml'
-          require_tests: true
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: ARM64에서 Spring Boot JAR의 레이어와 실행 리소스 확인
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = aarch64
+          jar=bottlenote-api/build/libs/bottlenote-api.jar
+          test -s "$jar"
+          unzip -tq "$jar"
+          jar tf "$jar" > "$RUNNER_TEMP/entries"
+          grep -Eq '^BOOT-INF/lib/netty-transport-native-epoll-.*linux-aarch_64.jar$' "$RUNNER_TEMP/entries"
+          grep -Eq '^BOOT-INF/classes/db/migration/.*[.]sql$' "$RUNNER_TEMP/entries"
+          java -Djarmode=tools -jar "$jar" list-layers
+          echo "ARM64 JAR verified for $DEPLOY_SHA from $JAR_RUN_ID"
