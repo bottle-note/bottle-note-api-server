@@ -15,6 +15,7 @@ concurrency:
 
 jobs:
   submit-dependencies:
+    name: 의존성 정보 제출
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
@@ -28,27 +29,27 @@ jobs:
       GITHUB_DEPENDENCY_GRAPH_SHA: ${{ github.event.workflow_run.head_sha }}
       GITHUB_DEPENDENCY_GRAPH_REF: refs/heads/main
     steps:
-      - name: checkout verified source
+      - name: CI를 통과한 소스 코드 가져오기
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           persist-credentials: false
 
-      - name: setup jdk
+      - name: JDK 설정
         uses: actions/setup-java@v5
         with:
           java-version: '21'
           distribution: 'temurin'
 
       # CI가 저장한 동일 커밋의 캐시만 사용하고 캐시 없는 대량 다운로드는 차단한다.
-      - name: restore verified CI gradle cache
+      - name: CI에서 저장한 Gradle 캐시 복원
         uses: actions/cache/restore@v6
         with:
           path: ~/.gradle/caches
           key: ${{ runner.os }}-${{ runner.arch }}-gradle-${{ github.event.workflow_run.head_sha }}
           fail-on-cache-miss: true
 
-      - name: generate and submit dependency graph
+      - name: 의존성 그래프 생성 및 제출
         uses: gradle/actions/dependency-submission@4733eaac7c1b0da527e4206b7671e0061de1ce37 # v6
         with:
           cache-disabled: true

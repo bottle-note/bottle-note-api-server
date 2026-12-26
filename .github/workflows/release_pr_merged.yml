@@ -17,6 +17,7 @@ env:
 
 jobs:
   verify-merged-release-pr:
+    name: 릴리즈 PR 검증
     if: github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -36,12 +37,12 @@ jobs:
       PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       PR_MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
     steps:
-      - name: checkout repository
+      - name: 저장소 가져오기
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: verify release PR
+      - name: 릴리즈 PR과 배포 대상 커밋 검증
         id: release
         shell: bash
         run: |
@@ -203,6 +204,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-release-applications:
+    name: 운영 배포
     needs: verify-merged-release-pr
     uses: ./.github/workflows/deploy_release_applications.yml
     with:
@@ -213,7 +215,7 @@ jobs:
     secrets: inherit
 
   finalize-release:
-    name: seal deployed source
+    name: 배포 이력 기록
     needs:
       - verify-merged-release-pr
       - deploy-release-applications
@@ -242,6 +244,6 @@ jobs:
         run: bash .github/scripts/seal_deployed_source.sh
       # <<< common deployed tag creation
 
-      - name: delete one-time release branch
+      - name: 임시 릴리즈 브랜치 삭제
         shell: bash
         run: bash .github/scripts/delete_release_branch.sh

@@ -35,6 +35,7 @@ env:
 
 jobs:
   create-release-pr:
+    name: 릴리즈 PR 또는 핫픽스 브랜치 생성
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -48,7 +49,7 @@ jobs:
       REPOSITORY_OWNER: ${{ github.repository_owner }}
       DISPATCH_REF: ${{ github.ref }}
     steps:
-      - name: checkout main
+      - name: main 브랜치 가져오기
         uses: actions/checkout@v7
         with:
           ref: main
@@ -56,7 +57,7 @@ jobs:
           token: ${{ secrets.GIT_ACCESS_TOKEN }}
           persist-credentials: true
 
-      - name: validate inputs and reserve release key
+      - name: 입력값 검증 및 릴리즈 키 예약
         id: reserve
         shell: bash
         env:
@@ -165,7 +166,7 @@ jobs:
             echo "deployed-services=${deployed_services}"
           } >> "$GITHUB_OUTPUT"
 
-      - name: create standard release PR
+      - name: 일반 릴리즈 PR 생성
         if: env.RELEASE_TYPE == 'standard'
         shell: bash
         env:
@@ -323,7 +324,7 @@ jobs:
 
       # 핫픽스 릴리즈 브랜치는 직전 운영 배포 소스에서만 잘린다. 핫픽스 PR(hotfix/** -> hotfixes/<key>) 자체는
       # 사람이 만들고, 여기서 출력한 본문 마커를 PR 본문에 그대로 넣는다.
-      - name: create hotfix release branch
+      - name: 핫픽스 브랜치 생성
         if: env.RELEASE_TYPE == 'hotfix'
         shell: bash
         env:
