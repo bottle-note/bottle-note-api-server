@@ -20,11 +20,11 @@ Fake/InMemory는 반환값뿐 아니라 필터, 정렬, 갱신·삭제, 중복, 
 
 ## Flyway와 패키징
 
-엔티티의 스키마가 바뀌면 마이그레이션을 함께 작성한다. 원본은 비공개 서브모듈의 `git.environment-variables/storage/db/migration/`에 있고 Product·Admin의 processResources가 `classpath:db/migration`으로 복사한다. 생성된 build 리소스를 직접 고치지 않는다.
+통합 API의 `processResources`는 고정 커밋과 일치하는 `git.schema/storage/db/migration/`의 SQL을 `classpath:db/migration`으로 복사한다. 전환이 끝난 뒤부터 마이그레이션을 새로 작성한다. [schema의 최신 main 지침](https://github.com/bottle-note/schema/blob/main/AGENTS.md)에 따라 `bottle-note/schema`에 작성하고 `main`에 반영한다. 생성된 build 리소스를 직접 고치지 않는다.
 
 운영 및 API 통합 테스트는 Flyway와 Hibernate validate를 사용한다. 임의 baseline이나 ddl-auto 변경으로 누락을 숨기지 않는다. 서브모듈 수정과 상위 gitlink 반영 필요 여부를 분리하여 보고하며, 커밋·포인터 변경은 명시된 Git 권한을 따른다. 민감한 설정 내용은 출력하지 않는다.
 
-Batch는 Flyway를 실행하지 않는다. `bottlenote-batch/build.gradle`은 지정된 두 SQL 리소스만 main·test에 복사하고 `verifyBatchPackagedResources` 태스크를 정의한다. 해당 태스크가 검증 명령에 실제 연결되어 있는지 확인하며 존재만으로 실행됐다고 주장하지 않는다. 배포·환경 설정 전체를 Batch JAR에 포함하지 않는다.
+Batch는 Flyway를 실행하지 않는다. Batch 테스트는 `git.schema`의 V14·V20을 읽고 Vision 매핑 테스트는 같은 서브모듈의 V33·V34를 읽는다. Batch와 Vision JAR에는 서브모듈 리소스를 패키징하지 않는다.
 
 ## 이벤트와 projection
 

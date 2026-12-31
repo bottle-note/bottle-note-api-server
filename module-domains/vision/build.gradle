@@ -25,5 +25,7 @@ dependencies {
 // 엔티티 매핑 통합 테스트가 서브모듈의 Flyway 원본으로 스키마를 만든다
 tasks.withType(Test).configureEach {
 	systemProperty 'vision.migration.dir',
-			rootProject.file('git.environment-variables/storage/db/migration').absolutePath
+			rootProject.file('git.schema/storage/db/migration').absolutePath
 }
+
+tasks.named('integration_test') { dependsOn rootProject.tasks.named('verifySchemaCheckout') }

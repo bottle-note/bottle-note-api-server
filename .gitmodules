@@ -1,3 +1,6 @@
 [submodule "git.environment-variables"]
 	path = git.environment-variables
 	url = https://github.com/bottle-note/environment-variables.git
+[submodule "git.schema"]
+	path = git.schema
+	url = https://github.com/bottle-note/schema.git

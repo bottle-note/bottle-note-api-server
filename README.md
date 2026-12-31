@@ -152,6 +152,18 @@ Gradle 의존 선언은 컴파일 경로를 정합니다. public 내부 클래�
 
 ---
 
+## 로컬 빌드와 테스트
+
+Java 21 환경에서 저장소 루트의 서브모듈을 초기화합니다.
+
+```bash
+git submodule update --init --checkout --recursive
+```
+
+`git.schema/storage/db/migration/`이 Flyway 마이그레이션 원본입니다. API 빌드는 SQL을 실행 JAR에 포함하고 Batch·Vision 테스트는 필요한 파일을 서브모듈에서 읽습니다. `git.environment-variables`는 환경 설정과 배포 서명 입력에 사용합니다. 로컬 빌드와 CI는 상위 저장소가 기록한 서브모듈 커밋을 사용합니다.
+
+스키마 전환을 마칠 때까지 새 마이그레이션 작성을 멈춥니다. 전환 후에는 `bottle-note/schema`에 작성해 `main`에 반영하고, API 저장소에서 검증한 스키마 커밋을 고정합니다. 마이그레이션 작성 절차는 [schema의 최신 main 지침](https://github.com/bottle-note/schema/blob/main/AGENTS.md)을 따릅니다.
+
 ## Git hook
 
 Java 21 환경에서 [Lefthook](https://lefthook.dev/)을 설치하고 저장소 루트에서 `lefthook install`을 실행합니다.

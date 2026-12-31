@@ -91,7 +91,7 @@ final class BestReviewSqlSupport {
 
   private static String readMigration() {
     Path path =
-        Path.of("..", "git.environment-variables", "storage", "db", "migration")
+        Path.of("..", "git.schema", "storage", "db", "migration")
             .resolve("V20__add_best_review_selection_logs.sql")
             .toAbsolutePath()
             .normalize();

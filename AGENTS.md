@@ -73,7 +73,7 @@ Product는 필요한 업무 라이브러리를 직접 선언하며, 흡수한 ad
 
 ```bash
 # 서브모듈 초기화 (최초 클론 후 필수)
-git submodule update --init --recursive
+git submodule update --init --checkout --recursive
 
 ./gradlew build                 # 전체 빌드
 ./gradlew test                  # 기본 테스트 (integration, admin_integration 제외)
@@ -91,10 +91,10 @@ git submodule update --init --recursive
 
 ### 서브모듈
 
-- **git.environment-variables**: 환경 설정과 DB 마이그레이션 SQL을 담은 비공개 서브모듈
-  - `storage/db/migration/*.sql`: Flyway 마이그레이션 원본. batch는 서브모듈에서 어떤 리소스도 패키징하지 않는다
-  - 빌드와 통합 테스트 실행 전 서브모듈 초기화 필수
-  - 서브모듈 포인터는 항상 서브모듈 원격 `main`의 최신 커밋에 맞춘다. 뒤처져 있으면 최신으로 올리고 포인터 변경만 담아 `deps: version sync` 메시지로 커밋한다
+- **git.schema**: 공용 Flyway 마이그레이션을 관리하는 서브모듈. 빌드와 통합 테스트 실행 전에 초기화한다.
+- **git.environment-variables**: 환경 설정과 배포 서명 입력을 담은 비공개 서브모듈.
+- 두 서브모듈은 상위 저장소에 기록된 커밋으로 체크아웃한다. API와 관련 테스트는 `git.schema`의 체크아웃과 SQL 파일을 포인터가 가리키는 Git 트리와 대조한다.
+- CI의 비공개 서브모듈 체크아웃은 저장소 내부 브랜치의 PR과 이 저장소에서 실행한 push·수동 CI에 허용한다. 외부 포크 PR은 비공개 입력이 필요한 필수 검사를 통과할 수 없다.
 
 ## 배포 및 실행 인프라
 
@@ -272,11 +272,11 @@ Codex는 `.agents/skills`에서 스킬을 찾고 Claude Code는 `.claude/skills`
 
 스키마는 Flyway가 애플리케이션 기동 시점에 적용한다. `ddl-auto`는 `validate`이며 Hibernate가 스키마를 생성하거나 변경하지 않는다. 엔티티를 바꾸면 마이그레이션도 함께 작성해야 하고, 그러지 않으면 기동 시 validate에서 실패한다.
 
-- 마이그레이션 원본은 `git.environment-variables/storage/db/migration/`에 두고, api 모듈의 `processResources`가 빌드 시 `classpath:db/migration`으로 복사한다. 저장소 소스 트리에는 `db/migration` 디렉터리가 없다.
+- 마이그레이션 원본은 `git.schema/storage/db/migration/`에 둔다. api 모듈의 `processResources`는 고정 커밋의 SQL을 확인한 뒤 `classpath:db/migration`으로 복사한다.
 - 설정은 `enabled: ${FLYWAY_ENABLED:true}`, `baseline-on-migrate: false`, `locations: classpath:db/migration`이다. 기존 스키마에 임의로 baseline을 잡지 않는다.
-- batch 모듈은 `flyway.enabled=false`이며 마이그레이션 주체가 아니다. batch는 서브모듈의 어떤 리소스도 패키징하지 않으며 배치 SQL은 Java 코드 안에 둔다(2026.09.22 ADR).
+- batch 모듈은 `flyway.enabled=false`이며 배치 SQL은 Java 코드 안에 둔다(2026.09.22 ADR). Batch 테스트는 V14·V20, Vision 매핑 테스트는 V33·V34를 `git.schema`에서 읽는다.
 - 통합 테스트도 `flyway.enabled=true`로 동작한다. TestContainers 스키마 역시 Flyway가 만들며, 별도 init 스크립트를 쓰지 않는다.
-- 새 마이그레이션은 서브모듈 저장소에 추가한 뒤 서브모듈 포인터를 갱신해야 반영된다.
+- 전환을 마칠 때까지 새 마이그레이션 작성을 멈춘다. 전환이 끝나면 새 마이그레이션은 `bottle-note/schema`에 작성하고 `main`에 반영한다. 작성 절차는 [schema의 최신 main 지침](https://github.com/bottle-note/schema/blob/main/AGENTS.md)을 따른다. 검증을 마친 커밋으로 API 저장소의 `git.schema` 포인터를 갱신한다.
 
 ### JPA 엔티티
 

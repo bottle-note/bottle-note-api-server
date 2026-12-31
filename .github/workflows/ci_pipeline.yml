@@ -64,6 +64,7 @@ jobs:
           bash .github/scripts/verify_pipeline_blocks.sh
 
   unit-tests:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     needs: prepare
     timeout-minutes: 15
     runs-on: ubuntu-latest
@@ -73,6 +74,7 @@ jobs:
         with:
           submodules: true
           token: ${{ secrets.GIT_ACCESS_TOKEN }}
+          persist-credentials: false
 
       - name: setup jdk
         uses: actions/setup-java@v5
@@ -118,6 +120,7 @@ jobs:
             module-shared/*/build/test-results/batch_test/
 
   rule-tests:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     needs: prepare
     timeout-minutes: 10
     runs-on: ubuntu-latest
@@ -127,6 +130,7 @@ jobs:
         with:
           submodules: true
           token: ${{ secrets.GIT_ACCESS_TOKEN }}
+          persist-credentials: false
 
       - name: setup jdk
         uses: actions/setup-java@v5
@@ -161,6 +165,7 @@ jobs:
             module-shared/*/build/test-results/check_rule_test/
 
   integration-tests:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     needs: prepare
     timeout-minutes: 20
     runs-on: ubuntu-latest
@@ -189,6 +194,7 @@ jobs:
         with:
           submodules: true
           token: ${{ secrets.GIT_ACCESS_TOKEN }}
+          persist-credentials: false
 
       - name: setup jdk
         uses: actions/setup-java@v5
@@ -224,16 +230,24 @@ jobs:
 
   product-ci-final-build:
     needs: [ unit-tests, rule-tests, integration-tests ]
+    if: ${{ !cancelled() }}
     timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
     steps:
+      - name: require verified test jobs
+        if: needs.unit-tests.result != 'success' || needs.rule-tests.result != 'success' || needs.integration-tests.result != 'success'
+        run: |
+          echo '::error::All test jobs must pass before building. Private schema jobs require a branch in this repository.'
+          exit 1
+
       - name: checkout code
         uses: actions/checkout@v7
         with:
           submodules: true
           token: ${{ secrets.GIT_ACCESS_TOKEN }}
+          persist-credentials: false
 
       - name: setup jdk
         uses: actions/setup-java@v5

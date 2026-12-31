@@ -331,7 +331,7 @@ class DailyDataReportQuartzJobTest {
 
 **테스트**: 데이터 몇 건 → **InMemoryRepository로 충분**
 
-`BestReviewSelectionTasklet`과 인기도 관측 Tasklet은 JdbcTemplate을 직접 쓴다. 집계 SQL은 문자열이라 컴파일러가 검증하지 않으므로, 테스트에서는 서브모듈의 마이그레이션 파일을 읽어 H2로 실행하는 `*SqlSupport`로 실제 실행해 본다.
+`BestReviewSelectionTasklet`과 인기도 관측 Tasklet은 JdbcTemplate을 직접 쓴다. 테스트는 `git.schema/storage/db/migration/`의 V14·V20을 읽어 H2에서 집계 SQL을 실행한다. `PopularityRollupTaskletMySqlIntegrationTest`는 같은 경로의 V14를 읽어 MySQL에서 실행한다.
 
 ---
 

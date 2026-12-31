@@ -119,15 +119,8 @@ sourceSets {
 }
 
 tasks.named('processResources') {
-	def migrationDir = file("${rootProject.projectDir}/git.environment-variables/storage/db/migration")
-	doFirst {
-		def sqls = fileTree(migrationDir) { include '*.sql' }.files
-		if (sqls.isEmpty()) {
-			throw new GradleException(
-					"Flyway SQL missing under git.environment-variables/storage/db/migration. Run: git submodule update --init --recursive")
-		}
-	}
-	from(migrationDir) {
+	dependsOn rootProject.tasks.named('verifySchemaCheckout')
+	from(rootProject.file('git.schema/storage/db/migration')) {
 		include '*.sql'
 		into 'db/migration'
 	}
