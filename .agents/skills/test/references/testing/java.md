@@ -42,7 +42,7 @@ Product의 `getToken(User)`는 TokenItem을 반환하고 `getToken()`은 access 
 
 Product·Admin의 기반 클래스를 상속하고 MockMvcTester, 실제 auth helper, 해당 도메인의 TestFactory를 재사용한다. 공용 TestContainersConfig는 MySQL·Redis·MinIO 등을 구성하고 외부 webhook·비속어 client를 테스트 대역으로 격리한다. MySQL·Redis의 reuse 설정을 모든 컨테이너의 재사용 보장으로 확대하지 않는다.
 
-Product·Admin의 테스트 스키마는 Flyway가 만들고 Hibernate가 validate한다. 마이그레이션은 서브모듈의 `storage/db/migration/`에서 processResources로 복사된다. init SQL이나 ddl-auto create로 마이그레이션 결함을 우회하지 않는다.
+Product·Admin의 테스트 스키마는 Flyway가 만들고 Hibernate가 validate한다. `processResources`는 `git.schema/storage/db/migration/`에서 마이그레이션을 복사한다. init SQL이나 ddl-auto create로 마이그레이션 결함을 우회하지 않는다.
 
 현재 `DataInitializer.deleteAll()`은 테이블을 동적으로 찾고 별도 트랜잭션에서 DELETE로 정리한다. AUTO_INCREMENT를 초기화하지 않으므로 고정 ID를 기대하지 않는다. 제외 prefix는 `flyway_`, `databasechangelog`, `schema_version`이다. BATCH·QRTZ 테이블까지 자동 제외한다고 가정하지 않는다. 동적 테이블 추가 시 기존 `refreshCache()` 동작을 확인한다.
 

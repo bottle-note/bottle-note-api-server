@@ -21,6 +21,12 @@ allprojects {
 	}
 }
 
+tasks.register('verifySchemaCheckout', Exec) {
+	workingDir rootDir
+	// Git runs the shell alias with its bundled Bash on Windows as well.
+	commandLine 'git', '-c', 'alias.verify-bottlenote-schema=!bash ./scripts/verify_schema_checkout.sh', 'verify-bottlenote-schema'
+}
+
 // 서브모듈 공통 설정/
 subprojects {
 

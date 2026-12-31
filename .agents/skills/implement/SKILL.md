@@ -33,7 +33,7 @@ description: >-
 - 도메인 레포지토리는 순수 포트로 둔다. JPA·QueryDSL·Redis 구현을 분리한다. 다른 업무의 기능을 호출하면 협력 ADR에 명시된 공개 계약을 사용한다. 다른 업무의 저장소에 직접 쓰지 않는다.
 - Facade 인터페이스는 `facade`, 별도 구현체는 `service` 패키지에 둔다. 트랜잭션, 도메인 VO 생성·검증, 도메인 간 조합은 Service가 소유한다.
 - Controller는 공개 진입점(Facade·command/query 서비스·앱 조회 서비스)을 호출하고 기존 인증, 입력 검증, `GlobalResponse`, 현재 `KeysetPageRequest`·`KeysetPageResponse` 등 대상 API의 페이징 계약을 따른다. 이벤트와 캐시 등 기존 부수효과도 보존한다.
-- 스키마에 영향을 주는 엔티티 변경에는 `git.environment-variables/storage/db/migration/`의 Flyway 마이그레이션을 함께 마련한다. `ddl-auto: validate`를 우회하지 않으며 Batch를 마이그레이션 주체로 만들지 않는다. 서브모듈의 Git 쓰기에도 별도 명시 권한이 필요하다.
+- 스키마 전환을 마칠 때까지 새 마이그레이션 작성을 멈춘다. 전환 후 엔티티 변경에 필요한 Flyway 마이그레이션은 [schema의 최신 main 지침](https://github.com/bottle-note/schema/blob/main/AGENTS.md)에 따라 `bottle-note/schema`에서 작성해 `main`에 반영한다. `ddl-auto: validate`를 우회하지 않으며 Batch를 마이그레이션 주체로 만들지 않는다. 서브모듈의 Git 쓰기에도 별도 명시 권한이 필요하다.
 - 다중 인스턴스에서 공유되어야 하는 상태나 잠금은 JVM 로컬 상태로 구현하지 않는다.
 
 ## 테스트와 최소 검사

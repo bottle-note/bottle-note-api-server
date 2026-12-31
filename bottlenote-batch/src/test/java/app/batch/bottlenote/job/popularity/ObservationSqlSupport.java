@@ -123,7 +123,7 @@ final class ObservationSqlSupport {
 
   private static String readMigration() {
     Path path =
-        Path.of("..", "git.environment-variables", "storage", "db", "migration")
+        Path.of("..", "git.schema", "storage", "db", "migration")
             .resolve("V14__add_popularity_observation_tables.sql")
             .toAbsolutePath()
             .normalize();

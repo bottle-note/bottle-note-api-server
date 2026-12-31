@@ -56,7 +56,7 @@ class PopularityRollupTaskletMySqlIntegrationTest {
         "CREATE TABLE alcohols (id BIGINT NOT NULL PRIMARY KEY, deleted_at DATETIME(6) NULL)");
 
     Path migration =
-        Path.of("..", "git.environment-variables", "storage", "db", "migration")
+        Path.of("..", "git.schema", "storage", "db", "migration")
             .resolve("V14__add_popularity_observation_tables.sql")
             .toAbsolutePath()
             .normalize();
