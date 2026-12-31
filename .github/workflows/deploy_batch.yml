@@ -29,6 +29,7 @@ env:
 jobs:
   prepare-build:
     name: validate, build, and test batch
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-24.04-arm
     outputs:
       version: ${{ steps.release.outputs.version }}
@@ -54,10 +55,19 @@ jobs:
             exit 1
           }
 
-          if [[ "$TARGET_ENVIRONMENT" == "production" && "$GITHUB_REF" != "refs/heads/main" ]]; then
-            echo "::error::production batch deployment is allowed only from main"
-            exit 1
-          fi
+          case "$TARGET_ENVIRONMENT" in
+            development) ;;
+            production)
+              if [[ "$GITHUB_REF" != "refs/heads/main" ]]; then
+                echo "::error::production batch deployment is allowed only from main"
+                exit 1
+              fi
+              ;;
+            *)
+              echo "::error::batch deployment environment must be development or production"
+              exit 1
+              ;;
+          esac
 
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "image-tag=batch_${version}" >> "$GITHUB_OUTPUT"
@@ -218,12 +228,15 @@ jobs:
       }}
     runs-on: ubuntu-latest
     outputs:
-      environment-commit: ${{ steps.deploy.outputs.environment-commit }}
+      gitops-commit: ${{ steps.deploy.outputs.gitops-commit }}
     steps:
-      - name: checkout selected ref with submodules
+      - name: checkout deploy main
         uses: actions/checkout@v7
         with:
-          submodules: true
+          repository: bottle-note/deploy
+          ref: refs/heads/main
+          path: batch-gitops
+          fetch-depth: 0
           token: ${{ secrets.GIT_ACCESS_TOKEN }}
 
       - name: setup kustomize
@@ -233,6 +246,7 @@ jobs:
 
       - name: update selected overlay and push
         id: deploy
+        working-directory: batch-gitops
         env:
           TARGET_ENVIRONMENT: ${{ inputs.environment }}
           REGISTRY_ADDRESS: ${{ secrets.REGISTRY_ADDRESS }}
@@ -241,50 +255,71 @@ jobs:
         run: |
           set -euo pipefail
 
-          cd git.environment-variables
+          git fetch origin refs/heads/main
+          git checkout --detach FETCH_HEAD
+          base_commit="$(git rev-parse HEAD)"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          kustomization="deploy/overlays/${TARGET_ENVIRONMENT}/kustomization.yaml"
+          overlay="deploy/overlays/${TARGET_ENVIRONMENT}"
+          kustomization="${overlay}/kustomization.yaml"
+          if [[ ! -f "$kustomization" ]] || ! git ls-files --error-unmatch -- "$kustomization" >/dev/null; then
+            echo "::error::bottle-note/deploy main is missing the tracked file $kustomization"
+            exit 1
+          fi
           image="${REGISTRY_ADDRESS}/${IMAGE_NAME}:${IMAGE_TAG}"
 
+          (
+            cd "$overlay"
+            kustomize edit set image "bottlenote-batch=${image}"
+          )
+
+          git add -- "$kustomization"
+          if git diff --staged --quiet; then
+            echo "gitops-commit=$base_commit" >> "$GITHUB_OUTPUT"
+            echo "Selected overlay already uses $IMAGE_TAG"
+            exit 0
+          fi
+
+          git commit -m "chore(batch): deploy ${IMAGE_TAG} to ${TARGET_ENVIRONMENT}" \
+            -m "Source: ${GITHUB_SHA}" \
+            -m "Digest: ${IMAGE_DIGEST}"
+
           for attempt in {1..5}; do
-            git fetch origin main
-            git checkout -B batch-deploy origin/main
-
-            (
-              cd "deploy/overlays/${TARGET_ENVIRONMENT}"
-              kustomize edit set image "bottlenote-batch=${image}"
-            )
-
-            git add "$kustomization"
-
-            if git diff --staged --quiet; then
-              environment_commit="$(git rev-parse HEAD)"
-              echo "environment-commit=$environment_commit" >> "$GITHUB_OUTPUT"
-              echo "Selected overlay already uses $IMAGE_TAG"
-              exit 0
-            fi
-
-            git commit -m "chore(batch): deploy ${IMAGE_TAG} to ${TARGET_ENVIRONMENT}" \
-              -m "Source: ${GITHUB_SHA}" \
-              -m "Digest: ${IMAGE_DIGEST}"
-
-            if git pull --rebase origin main && git push origin HEAD:main; then
-              environment_commit="$(git rev-parse HEAD)"
-              echo "environment-commit=$environment_commit" >> "$GITHUB_OUTPUT"
+            if git push origin HEAD:refs/heads/main; then
+              echo "gitops-commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
               echo "GitOps update pushed on attempt ${attempt}/5"
               exit 0
             fi
 
-            git rebase --abort 2>/dev/null || true
-            echo "::warning::GitOps push failed on attempt ${attempt}/5"
-            if [[ "$attempt" -lt 5 ]]; then
-              sleep $((attempt * 2))
+            if [[ "$attempt" -eq 5 ]]; then
+              break
             fi
+
+            git fetch origin refs/heads/main
+            latest_commit="$(git rev-parse FETCH_HEAD)"
+            if [[ "$latest_commit" == "$base_commit" ]]; then
+              echo "::error::Push to bottle-note/deploy main failed without a concurrent update. Check the Git error for write access and branch rules."
+              break
+            fi
+            if ! git merge-base --is-ancestor "$base_commit" "$latest_commit"; then
+              echo "::error::bottle-note/deploy main history changed during the GitOps update"
+              break
+            fi
+            if ! git rebase "$latest_commit"; then
+              git rebase --abort
+              echo "::error::Concurrent GitOps changes conflict with the selected overlay update"
+              break
+            fi
+            if [[ "$(git rev-parse HEAD)" == "$latest_commit" ]]; then
+              echo "gitops-commit=$latest_commit" >> "$GITHUB_OUTPUT"
+              echo "Selected overlay already uses $IMAGE_TAG"
+              exit 0
+            fi
+            base_commit="$latest_commit"
           done
 
-          echo "::error::GitOps push failed after 5 attempts"
+          echo "::error::GitOps update could not be recorded in bottle-note/deploy main"
           echo "::error::The image tag is now consumed; rerun with a new exact version"
           exit 1
 
@@ -304,7 +339,7 @@ jobs:
           VERSION: ${{ needs.prepare-build.outputs.version }}
           IMAGE_TAG: ${{ needs.prepare-build.outputs.image-tag }}
           IMAGE_DIGEST: ${{ needs.push-image.outputs.image-digest }}
-          ENVIRONMENT_COMMIT: ${{ needs.update-gitops.outputs.environment-commit }}
+          GITOPS_COMMIT: ${{ needs.update-gitops.outputs.gitops-commit }}
           PREPARE_RESULT: ${{ needs.prepare-build.result }}
           PUSH_RESULT: ${{ needs.push-image.result }}
           GITOPS_RESULT: ${{ needs.update-gitops.result }}
@@ -316,7 +351,7 @@ jobs:
             echo "- Version: \`${VERSION:-unavailable}\`"
             echo "- Image tag: \`${IMAGE_TAG:-unavailable}\`"
             echo "- Image digest: \`${IMAGE_DIGEST:-unavailable}\`"
-            echo "- Environment repository commit: \`${ENVIRONMENT_COMMIT:-unavailable}\`"
+            echo "- bottle-note/deploy commit: \`${GITOPS_COMMIT:-unavailable}\`"
             echo "- Build/test: \`${PREPARE_RESULT}\`"
             echo "- Image push/sign: \`${PUSH_RESULT}\`"
             echo "- GitOps update: \`${GITOPS_RESULT}\`"
